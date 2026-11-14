@@ -33,9 +33,8 @@ Live database suites need owned fixtures; see `docs/CONTRIBUTING.md`. Do not run
 
 - Match the surrounding code's comment density, naming and idiom.
 - Keep generated output, SDKs, native binaries and credentials under ignored `build/` or outside the repo. Never commit passwords or local connection state.
-- Commit checks run functional tests and plugin build/archive validation only. Regression, integration, UI and compatibility suites run on PRs to `main`; register new suites in `scripts/test-suites.json`.
+- CI tiers, suite registration, Actions pinning and release rules are in `AGENTS.md`; read it before touching them.
 - Downloadable drivers are only the known Maven Central coordinates in `DriverCatalog`; the base URL can be overridden with `-Dlattice.maven.central` for isolated runs only.
-- Pin GitHub Actions to commit SHAs with version comments, and keep permissions least-privilege.
 - Do not create a pull request unless asked.
 - Never push to a remote without the user's request or explicit approval. Commit locally and ask first.
 - Branches: do not create or push a new branch on your own. Ask the user which branch to work on. If the user names no branch, use `main`. Do not push to any branch other than the one the user chose.
@@ -53,18 +52,6 @@ Live database suites need owned fixtures; see `docs/CONTRIBUTING.md`. Do not run
 | `scripts/test-suites.json` | Single registry of CI and local suites |
 | `docs/` | Guides (index in `docs/README.md`) |
 
-Full documentation index: `docs/README.md`.
+## Issues and domain docs
 
-## Agent skills
-
-### Issue tracker
-
-Issues are tracked in GitHub Issues for `SegFault03/Lattice`, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Uses the default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `CONTEXT.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+Issues are in GitHub Issues for `SegFault03/Lattice`, via the `gh` CLI. Tracker use, triage labels and domain docs (`CONTEXT.md`, `docs/adr/`, created lazily) are described in `docs/agents/`.
