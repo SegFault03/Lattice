@@ -2864,6 +2864,8 @@ class IntellijUiScreenshotTest {
         add(dialog,"later_note")
         ready(dialog); dialog.x { byAccessibleName("Apply table changes") }.waitFound().click()
         waitUntil("batch failure banner") { dialog.xx { byJavaClass("com.intellij.ui.InlineBanner") }.list().any { it.hasSubtext("Batch stopped") } }
+        // The refreshed preview must not replace the footer's consequence line.
+        ready(dialog); check(dialog.hasSubtext("Completed changes applied")) { "The consequence line was replaced by the preview status" }
         captureScreen(directory.resolve("alter-inspector-error.png"))
         val partial = columns("contacts")
         check(partial["email_address"] == 300 && partial.containsKey("preferred_name") && partial.containsKey("region"))

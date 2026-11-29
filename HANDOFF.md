@@ -50,12 +50,11 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - `CreateTableDialog` / `AlterTableDialog`: banner in the panels' `setNotice` slot above the footer (not above the preview: the preview scrolls inside the inspector). Footer keeps only the consequence. Alter offers "Reload columns" when the refresh failed. Discard confirmations stay modal.
   - `DatabaseEditorManager` draft conflict: WARNING balloon in the new "Lattice tables" notification group.
   - UI tests wait for the banners instead of pressing OK ("Connection Failed", "Create table failed", "Database Operation Failed"); `mysql-connection-failure-inline.png` is no longer captured.
-  - Verified: `./gradlew test`, `platformTest` `DryRunActionsFixtureTest` (15), `javaPlatformTest` `SqlCardToolbarStateJavaFixtureTest` (11). Real-IDE `createTableOnly` and `alterTableOnly` (with `-Plattice.ui.review=true`, which both need) passed; `create-composer-error.png` and `alter-inspector-error.png` checked. The connection-dialog review path (MySQL failure) is not run yet.
-  - Seen on the alter render: after a stopped batch the footer shows "Ready to apply · N SQL statements", because the refreshed preview replaces the consequence line. The banner still names the failure.
-  - Seen on the create render: HSQLDB's first message line includes the start of the statement ("in statement [CREATE TABLE …"); the rest is under Details.
+  - Verified: `./gradlew test`, `platformTest` `DryRunActionsFixtureTest` (15), `javaPlatformTest` `SqlCardToolbarStateJavaFixtureTest` (11). Real-IDE `createTableOnly` and `alterTableOnly` (with `-Plattice.ui.review=true`, which both need) passed; `create-composer-error.png` and `alter-inspector-error.png` checked. The full review run (MySQL driver download and connection failure) passed with `LATTICE_UI_MAVEN_CENTRAL` set to the Google mirror (`docs/CLOUD_BUILDS.md`).
+  - Fixed after the first renders: the alter footer keeps its consequence line through the refreshed preview (`AlterTablePanel.holdStatus`, asserted in the alter scenario); banner reasons drop HSQLDB's " in statement [" echo (`ErrorBanner.reason`, unit-tested); the connection banner uses `getErrorMessage()` (the summary repeated "Connection failed").
 
 ## Next
-- Finish verifying R3: the review run that covers the MySQL connection failure (`-Plattice.ui.review=true`, needs remote driver downloads).
+- Confirm the last rerun (alter scenario with the footer assertion, full review with the single "Connection failed") passed; then R3 is done.
 - Then milestone 0.3 data editor, starting with the T1.1 grid model spike (`ROADMAP.md`).
 
 ## Known gaps and findings

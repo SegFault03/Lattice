@@ -1124,7 +1124,7 @@ public class ConnectionDialog extends DialogWrapper {
                     } else {
                         DatabaseUi.status(testStatusLabel, "Settings kept · Edit them and test again", DatabaseUi.Tone.ERROR);
                         testStatusLabel.setToolTipText(result.getSummaryMessage());
-                        showBanner(() -> banner.error(TEST, "Connection failed", result.getSummaryMessage(), Map.of("Test again", this::doTestConnection)));
+                        showBanner(() -> banner.error(TEST, "Connection failed", result.getErrorMessage(), Map.of("Test again", this::doTestConnection)));
                     }
                 });
         });
