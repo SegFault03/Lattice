@@ -53,8 +53,17 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - Verified: `./gradlew test`, `platformTest` `DryRunActionsFixtureTest` (15), `javaPlatformTest` `SqlCardToolbarStateJavaFixtureTest` (11). Real-IDE `createTableOnly` and `alterTableOnly` (with `-Plattice.ui.review=true`, which both need) passed; `create-composer-error.png` and `alter-inspector-error.png` checked. The full review run (MySQL driver download and connection failure) passed with `LATTICE_UI_MAVEN_CENTRAL` set to the Google mirror (`docs/CLOUD_BUILDS.md`).
   - R3 is complete: the final alter scenario (with the footer assertion) and full review run passed. Fixed after the first renders: the alter footer keeps its consequence line through the refreshed preview (`AlterTablePanel.holdStatus`, asserted in the alter scenario); banner reasons drop HSQLDB's " in statement [" echo (`ErrorBanner.reason`, unit-tested); the connection banner uses `getErrorMessage()` (the summary repeated "Connection failed").
 
+- T1.1 grid spike (owner approved the split 2026-11-29, with the explicit value kind in the spike). New package `grid`:
+  - `CellValue` (sealed: `NULL`, `DEFAULT`, `Present`); `of`/`toObject` convert to the `null` / `RowDefaults.Value.USE_DEFAULT` form at the Swing, JDBC and draft edges.
+  - `RowId`; `ChangeSet` (immutable: saved-row edits, inserts in order, errors, all keyed by row id; no staged deletes yet, saved-row delete still applies at once).
+  - `GridModel` (columns, metadata, loaded rows, the ChangeSet; edit/addRow/removeRows/markCommitted/revert/refreshColumns, `commitPlan`, drafts in the unchanged `TableDraftState` format). `GridTableModel` is the JTable adapter.
+  - `ui/GridCellRenderer` (moved out of the panel; in `ui` because `CellValuePresentation` is package-private) reads the inspected cell through `GridCellRenderer.Inspection`.
+  - `TableDataEditorPanel` lost `EditableTableModel`, `CellCoord`, `sameDatabaseValue` and the renderer (1,795 → 1,310 lines). Page, sort and filter state stay in the panel until T1.2.
+  - Small behaviour changes: insert columns are sent in column order (was hash order); a result column the table does not describe edits as nullable text after a metadata refresh too (was: no metadata); the footer's first invalid cell is the first in reading order (was hash order).
+  - Verified: `./gradlew test` (new `GridModelTest`, 5). Real-IDE review run started, not yet confirmed.
+
 ## Next
-- Then milestone 0.3 data editor, starting with the T1.1 grid model spike (`ROADMAP.md`).
+- Confirm the review run on the grid spike, then tick T1.1 in `ROADMAP.md` and continue with T1.2 (server-side sort; move page/sort/filter state into the grid).
 
 ## Known gaps and findings
 - Narrow tool windows clip the tree row's tag; the tooltip carries it (approved).

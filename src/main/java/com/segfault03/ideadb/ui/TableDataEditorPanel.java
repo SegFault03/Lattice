@@ -6,7 +6,6 @@ import com.intellij.openapi.fileChooser.FileSaverDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFileWrapper;
-import com.intellij.ui.JBColor;
 import com.intellij.util.ui.JBUI;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -16,13 +15,15 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextField;
 import com.segfault03.ideadb.editor.DatabaseEditorManager;
+import com.segfault03.ideadb.grid.CellValue;
+import com.segfault03.ideadb.grid.GridModel;
+import com.segfault03.ideadb.grid.GridTableModel;
 import com.segfault03.ideadb.dialog.AlterTableDialog;
 import com.segfault03.ideadb.model.ColumnMetadata;
 import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.model.DatabaseType;
 import com.segfault03.ideadb.model.QueryResult;
 import com.segfault03.ideadb.model.TableMetadata;
-import com.segfault03.ideadb.model.RowIdentity;
 import com.segfault03.ideadb.model.RowDefaults;
 import com.segfault03.ideadb.model.TruncatedValue;
 import com.segfault03.ideadb.model.CellValueConverter;
@@ -42,18 +43,9 @@ import com.segfault03.ideadb.sql.view.ViewedSqlInput;
 import com.segfault03.ideadb.state.TableDraftState;
 
 import javax.swing.*;
-import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
 import java.io.File;
-import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.sql.Connection;
-import java.sql.Types;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.List;
 
@@ -92,7 +84,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     private JButton addRowBtn;
 
     private DatabaseTable dataTable;
-    private EditableTableModel tableModel;
+    private GridTableModel tableModel;
     private WrappingLabel validationDetails;
     private CellDetailsPanel cellDetails;
     private JLayeredPane gridOverlay;
@@ -167,7 +159,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                         if (disposed) return;
                         tableMetadata.setColumns(columns);
                         DatabaseUi.status(statusLabel, "Draft restored · Review changes before committing", DatabaseUi.Tone.NORMAL);
-                        tableModel.refreshColumnMetadata();
+                        tableModel.refreshColumns();
                         setReadRunning(false);
                     });
                 } catch (Exception e) {
@@ -230,7 +222,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         addRowBtn = DatabaseUi.action("", AllIcons.General.Add, "Add a new row");
         addRowBtn.addActionListener(e -> {
             if (tableModel != null && !isBusy() && !tableUnavailable) {
-                tableModel.addNewRow();
+                tableModel.addRow();
                 updatePendingChangesState();
             }
         });
@@ -255,11 +247,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             if(isBusy() || disposed || !finishCellEditing()) return;
             int selectedColumn=dataTable.getSelectedColumn(); if(selectedColumn<0) return;
             int column=dataTable.convertColumnIndexToModel(selectedColumn);
-            ColumnMetadata metadata=tableModel.getColumnMeta(column);
+            ColumnMetadata metadata=tableModel.grid().columnMetadata(column);
             if(metadata==null || metadata.getDefaultValue()==null && !metadata.isAutoIncrement()) return;
             for(int selected:dataTable.getSelectedRows()) {
                 int row=dataTable.convertRowIndexToModel(selected);
-                if(tableModel.isRowNew(row) && tableModel.isCellEditable(row,column)) tableModel.setValueAt(RowDefaults.initialValue(metadata),row,column);
+                if(tableModel.grid().isNew(row) && tableModel.isCellEditable(row,column)) tableModel.setValueAt(RowDefaults.initialValue(metadata),row,column);
             }
         });
         saveBtn = DatabaseUi.action("Commit", AllIcons.Actions.Checked, "Commit pending changes to the database");
@@ -275,7 +267,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             if (isBusy()) return;
             if (cellDetails != null) cellDetails.cancelEditing();
             if (dataTable.isEditing()) dataTable.getCellEditor().cancelCellEditing();
-            tableModel.setData(tableModel.columns, tableModel.types, tableModel.originalRows);
+            tableModel.revert();
             updatePendingChangesState();
             loadData();
         });
@@ -324,13 +316,19 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         heading.add(banner, BorderLayout.SOUTH);
         tableWorkspace.add(heading, BorderLayout.NORTH);
 
-        tableModel = new EditableTableModel();
+        tableModel = new GridTableModel(new GridModel(config.getType(), tableMetadata::getColumn),
+                () -> !isBusy() && !disposed && !tableMetadata.isView(), this::updatePendingChangesState);
         dataTable = new DatabaseTable(tableModel);
         dataTable.putClientProperty("lattice.showColumnIcons", Boolean.TRUE);
         dataTable.setCellSelectionEnabled(true);
         dataTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         dataTable.getColumnModel().getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        dataTable.setDefaultRenderer(Object.class, new CellHighlightRenderer());
+        dataTable.setDefaultRenderer(Object.class, new GridCellRenderer(tableModel, new GridCellRenderer.Inspection() {
+            @Override public boolean headerSelected() { return dataTable.getSelectedHeaderColumn() >= 0; }
+            @Override public boolean cellInspected() { return inspectorVisible && cellDetails != null && !cellDetails.isColumnMode(); }
+            @Override public int row() { return cellDetails.inspectedRow(); }
+            @Override public int column() { return cellDetails.inspectedColumn(); }
+        }));
         JPopupMenu cellMenu = DatabaseUi.popupMenu();
         JMenuItem copyItem = new JMenuItem("Copy value", AllIcons.Actions.Copy);
         copyItem.setToolTipText("Copy the cell's raw value; SQL NULL copies as NULL");
@@ -386,12 +384,12 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 boolean editable = row >= 0 && col >= 0 && !isBusy() && !disposed;
                 int modelRow = row < 0 ? -1 : dataTable.convertRowIndexToModel(row);
                 int modelCol = col < 0 ? -1 : dataTable.convertColumnIndexToModel(col);
-                ColumnMetadata column = col < 0 ? null : tableModel.getColumnMeta(modelCol);
+                ColumnMetadata column = col < 0 ? null : tableModel.grid().columnMetadata(modelCol);
                 nullBtn.setEnabled(editable && tableModel.isCellEditable(modelRow, modelCol) && column != null && column.isNullable());
                 copyItem.setEnabled(row >= 0 && col >= 0);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(editable && delRowBtn.isEnabled());
-                defaultBtn.setEnabled(editable && tableModel.isRowNew(modelRow) && tableModel.isCellEditable(modelRow, modelCol)
+                defaultBtn.setEnabled(editable && tableModel.grid().isNew(modelRow) && tableModel.isCellEditable(modelRow, modelCol)
                         && column != null && (column.getDefaultValue() != null || column.isAutoIncrement()));
             }
             @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) {}
@@ -410,7 +408,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             @Override public void revert(CellDetailsPanel.Cell cell) {
                 if (!validInspectedCell(cell) || !finishGridCellEditing()) return;
                 Object original = cell.newRow() ? RowDefaults.initialValue(cell.column())
-                        : tableModel.getOriginalValue(cell.modelRow(), cell.modelColumn());
+                        : tableModel.grid().original(cell.modelRow(), cell.modelColumn()).toObject();
                 tableModel.setValueAt(original, cell.modelRow(), cell.modelColumn());
                 refreshInspector();
             }
@@ -514,7 +512,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         tableWorkspace.add(footer, BorderLayout.SOUTH);
         dataTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
-                updateValidationDetails(tableModel.getValidationErrors());
+                updateValidationDetails(tableModel.grid().errors());
                 updateContextActions();
                 if (dataTable.getSelectedRow() >= 0) dataTable.setSelectedHeaderColumn(-1);
                 if (inspectorVisible) followGridSelection();
@@ -522,7 +520,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         });
         dataTable.getColumnModel().getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
-                updateValidationDetails(tableModel.getValidationErrors());
+                updateValidationDetails(tableModel.grid().errors());
                 if (dataTable.getSelectedRow() >= 0) dataTable.setSelectedHeaderColumn(-1);
                 if (inspectorVisible) followGridSelection();
             }
@@ -583,15 +581,15 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         int col = dataTable.convertColumnIndexToModel(viewColumn);
         if (!cellDetails.showColumn(columnSnapshot(col))) return;
         dataTable.setSelectedHeaderColumn(col);
-        inspectedHeaderName = tableModel.getRawColumnName(col);
+        inspectedHeaderName = tableModel.grid().column(col);
         setInspectorVisible(true);
         dataTable.repaint();
     }
 
     private CellDetailsPanel.Cell cellSnapshot(int row, int col) {
         if (row < 0 || col < 0 || row >= tableModel.getRowCount() || col >= tableModel.getColumnCount()) return null;
-        ColumnMetadata column = tableModel.getColumnMeta(col);
-        boolean newRow = tableModel.isRowNew(row);
+        ColumnMetadata column = tableModel.grid().columnMetadata(col);
+        boolean newRow = tableModel.grid().isNew(row);
         boolean editable = tableModel.isCellEditable(row, col)
                 && (newRow || !tableMetadata.getPrimaryKeyColumnNames().isEmpty());
         String hint = tableMetadata.isView() ? "Views are read-only"
@@ -602,7 +600,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                     ? "A primary key is required to update this row" : "";
         StringBuilder rowLabel = new StringBuilder(newRow ? "New row" : "Row " + (row + 1));
         for (String key : tableMetadata.getPrimaryKeyColumnNames()) {
-            int keyColumn = tableModel.getColumnIndex(key);
+            int keyColumn = tableModel.grid().columnIndex(key);
             if (keyColumn >= 0) {
                 String value = CellValuePresentation.raw(tableModel.getValueAt(row, keyColumn));
                 rowLabel.append(" · ").append(key).append(" = ")
@@ -610,22 +608,22 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             }
         }
         return new CellDetailsPanel.Cell(tableMetadata.getName(), row, col, column, tableModel.getValueAt(row, col),
-                newRow, tableModel.isCellModified(row, col) || newRow
-                        && !sameDatabaseValue(column, RowDefaults.initialValue(column), tableModel.getValueAt(row, col)),
+                newRow, tableModel.grid().isModified(row, col) || newRow
+                        && !tableModel.grid().sameValue(column, CellValue.of(RowDefaults.initialValue(column)), tableModel.grid().value(row, col)),
                 editable, tableMetadata.isView(),
-                tableModel.getValidationError(new CellCoord(row, col)), rowLabel.toString(), hint);
+                tableModel.grid().error(row, col), rowLabel.toString(), hint);
     }
 
     private CellDetailsPanel.Column columnSnapshot(int col) {
-        return new CellDetailsPanel.Column(tableMetadata.getName(), col, tableModel.getColumnMeta(col), tableMetadata.isView());
+        return new CellDetailsPanel.Column(tableMetadata.getName(), col, tableModel.grid().columnMetadata(col), tableMetadata.isView());
     }
 
     private boolean validInspectedCell(CellDetailsPanel.Cell cell) {
         return cell != null && !disposed && !isBusy() && cell.modelRow() >= 0 && cell.modelColumn() >= 0
                 && cell.modelRow() < tableModel.getRowCount() && cell.modelColumn() < tableModel.getColumnCount()
-                && cell.editable() && cell.newRow() == tableModel.isRowNew(cell.modelRow())
+                && cell.editable() && cell.newRow() == tableModel.grid().isNew(cell.modelRow())
                 && Objects.equals(cell.tableName(), tableMetadata.getName())
-                && (cell.column() == null || tableModel.getRawColumnName(cell.modelColumn()).equalsIgnoreCase(cell.column().getName()))
+                && (cell.column() == null || tableModel.grid().column(cell.modelColumn()).equalsIgnoreCase(cell.column().getName()))
                 && tableModel.isCellEditable(cell.modelRow(), cell.modelColumn());
     }
 
@@ -647,7 +645,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         if (!inspectorVisible || cellDetails == null || disposed) return;
         int col = cellDetails.inspectedColumn();
         if (cellDetails.isColumnMode()) {
-            if (inspectedHeaderName != null) col = tableModel.getColumnIndex(inspectedHeaderName);
+            if (inspectedHeaderName != null) col = tableModel.grid().columnIndex(inspectedHeaderName);
             if (col < 0 || col >= tableModel.getColumnCount()) { setInspectorVisible(false); return; }
             cellDetails.showColumn(columnSnapshot(col));
         } else {
@@ -691,7 +689,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         boolean available = !isBusy() && !disposed;
         delRowBtn.setEnabled(available && dataTable.getSelectedRowCount() > 0);
         clearFilterBtn.setEnabled(available && (!whereInput.text().isEmpty() || !orderInput.text().isEmpty()));
-        filterBtn.setEnabled(available && !tableModel.hasPendingChanges()
+        filterBtn.setEnabled(available && !tableModel.grid().hasChanges()
                 && canApplyFilter(whereInput.text(), orderInput.text(), appliedWhere, appliedOrder));
     }
 
@@ -718,7 +716,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
         if (seconds > 0) {
             autoRefreshTimer = new javax.swing.Timer(seconds * 1000, e -> {
-                if (tableModel.hasPendingChanges()) {
+                if (tableModel.grid().hasChanges()) {
                     DatabaseUi.status(statusLabel, "Auto-refresh paused · Commit or revert pending edits", DatabaseUi.Tone.WARNING);
                 } else {
                     loadData(currentPage,pageSize,false,true);
@@ -781,7 +779,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     /** Returns false when the request was refused and nothing is loading. */
     private boolean loadData(int requestedPage, int requestedSize, boolean refreshMetadata, boolean autoRefresh) {
         if (isBusy() || disposed || !finishCellEditing()) return false;
-        if (tableModel.hasPendingChanges()) {
+        if (tableModel.grid().hasChanges()) {
             statusLabel.setText("Pending edits preserved. Commit or Revert before reloading.");
             return false;
         }
@@ -813,7 +811,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 QueryResult result=QueryResult.forResultSet(fetched.getColumnNames(),fetched.getColumnTypes(),fetched.getRows().subList(0,Math.min(requestedSize,fetched.getRows().size())),fetched.getExecutionTimeMs());
 
                 SwingUtilities.invokeLater(() -> {
-                    if (disposed || generation != loadGeneration || mutationRunning || dataTable.isEditing() || tableModel.hasPendingChanges()) return;
+                    if (disposed || generation != loadGeneration || mutationRunning || dataTable.isEditing() || tableModel.grid().hasChanges()) return;
                     tableUnavailable = false;
                     setReadRunning(false);
                     banner.clear(BANNER_LOAD);
@@ -825,7 +823,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                     currentPage = requestedPage;
                     pageSize = requestedSize;
                     int selectedRow = dataTable.getSelectedRow(), selectedColumn = dataTable.getSelectedColumn();
-                    boolean schemaChanged = tableModel.setData(result.getColumnNames(), result.getColumnTypes(), result.getRows());
+                    boolean schemaChanged = tableModel.load(result.getColumnNames(), result.getColumnTypes(), result.getRows());
                     // Columns sized while the table was empty fit only their headers; fit them once more when loaded rows arrive.
                     if (schemaChanged || !columnsFittedToRows && !result.getRows().isEmpty()) {
                         dataTable.sizeColumnsToContent();
@@ -858,7 +856,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                     if (ex instanceof MissingTableException) {
                         tableUnavailable = true;
                         tableMetadata.setColumns(List.of());
-                        tableModel.setData(List.of(), List.of(), List.of());
+                        tableModel.load(List.of(), List.of(), List.of());
                         totalRowCount = -1;
                         pageLabel.setText("Table unavailable");
                         prevPageBtn.setEnabled(false);
@@ -909,13 +907,13 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     private void updatePendingChangesState() { updatePendingChangesState(false); }
     /** Only inspector typing is debounced; discrete actions (stage, cancel, edits, commit) record the draft at once. */
     private void updatePendingChangesState(boolean typing) {
-        boolean hasPending = tableModel.hasPendingChanges();
+        boolean hasPending = tableModel.grid().hasChanges();
         if (wasModified != hasPending) {
             firePropertyChange("pendingChanges", wasModified, hasPending);
             wasModified = hasPending;
         }
         if (project != null && !restoringDraft) { if (typing) draftTimer.restart(); else captureDraft(); }
-        Map<CellCoord, String> errors = tableModel.getValidationErrors();
+        List<GridModel.CellError> errors = tableModel.grid().errors();
         boolean hasErrors = !errors.isEmpty();
         revertBtn.setEnabled(hasPending && !isBusy());
         DatabaseUi.setActionEmphasis(revertBtn, null);
@@ -924,7 +922,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             saveBtn.setEnabled(false);
         } else if (hasErrors) {
             saveBtn.setEnabled(false);
-            String firstError = errors.values().iterator().next();
+            String firstError = errors.getFirst().message();
             DatabaseUi.status(statusLabel, (errors.size() == 1 ? "1 invalid cell" : errors.size() + " invalid cells") + " · Fix before committing", DatabaseUi.Tone.ERROR);
             statusLabel.setToolTipText(firstError);
             saveBtn.setToolTipText("Fix invalid cells before committing");
@@ -941,7 +939,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             }
             if (hasPending) {
                 saveBtn.setText("Commit");
-                int count = tableModel.getPendingChangesCount();
+                int count = tableModel.grid().changeCount();
                 DatabaseUi.status(statusLabel, count + (count == 1 ? " pending change" : " pending changes") + " · Commit to save", DatabaseUi.Tone.WARNING);
             } else {
                 saveBtn.setText("Commit");
@@ -959,33 +957,33 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     private void captureDraft() {
         draftTimer.stop();
         if (project == null || restoringDraft) return;
-        TableDraftState.Draft recovery = tableModel.captureDraft();
+        TableDraftState.Draft recovery = tableModel.grid().captureDraft();
         if (cellDetails != null && cellDetails.hasDraftChange()) {
             recovery.inspectorRow = cellDetails.inspectedRow();
             recovery.inspectorColumn = cellDetails.inspectedColumn();
             recovery.inspectorText = cellDetails.draftText();
             recovery.inspectorKind = cellDetails.draftKind();
         }
-        if (tableModel.hasPendingChanges() || recovery.inspectorText != null) TableDraftState.getInstance(project).put(draftKey(), recovery);
+        if (tableModel.grid().hasChanges() || recovery.inspectorText != null) TableDraftState.getInstance(project).put(draftKey(), recovery);
         else TableDraftState.getInstance(project).remove(draftKey());
     }
 
-    private void updateValidationDetails(Map<CellCoord, String> errors) {
+    private void updateValidationDetails(List<GridModel.CellError> errors) {
         if (validationDetails == null) return;
         if (errors.isEmpty()) {
             validationDetails.setText("");
             validationDetails.setVisible(false);
             return;
         }
-        CellCoord selected = dataTable.getSelectedRow() < 0 || dataTable.getSelectedColumn() < 0 ? null
-                : new CellCoord(dataTable.convertRowIndexToModel(dataTable.getSelectedRow()),
-                        dataTable.convertColumnIndexToModel(dataTable.getSelectedColumn()));
-        CellCoord coord = selected != null && errors.containsKey(selected) ? selected : errors.keySet().stream()
-                .min(Comparator.comparingInt((CellCoord cell) -> cell.row).thenComparingInt(cell -> cell.col)).orElseThrow();
-        ColumnMetadata metadata = tableModel.getColumnMeta(coord.col);
+        int selectedRow = dataTable.getSelectedRow() < 0 ? -1 : dataTable.convertRowIndexToModel(dataTable.getSelectedRow());
+        int selectedColumn = dataTable.getSelectedColumn() < 0 ? -1 : dataTable.convertColumnIndexToModel(dataTable.getSelectedColumn());
+        // The selected cell's error when it has one, otherwise the first in reading order.
+        GridModel.CellError error = errors.stream().filter(cell -> cell.row() == selectedRow && cell.column() == selectedColumn)
+                .findFirst().orElse(errors.getFirst());
+        ColumnMetadata metadata = tableModel.grid().columnMetadata(error.column());
         String type = metadata == null ? "unknown type" : metadata.getFormattedType();
-        String detail = "Row " + (dataTable.convertRowIndexToView(coord.row) + 1) + " · "
-                + tableModel.getRawColumnName(coord.col) + " (" + type + ") · " + errors.get(coord);
+        String detail = "Row " + (dataTable.convertRowIndexToView(error.row()) + 1) + " · "
+                + tableModel.grid().column(error.column()) + " (" + type + ") · " + error.message();
         // Keep exceptionally long invalid values from filling the editor with text.
         validationDetails.setText(detail.length() > 240 ? detail.substring(0, 237) + "…" : detail);
         validationDetails.setToolTipText(detail);
@@ -994,7 +992,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
     private void truncateCurrentTable() {
         if (isBusy() || disposed || !finishCellEditing()) return;
-        if (tableModel.hasPendingChanges()) {
+        if (tableModel.grid().hasChanges()) {
             statusLabel.setText("Commit or Revert pending edits before truncating.");
             return;
         }
@@ -1073,7 +1071,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             for (int viewRow : rows) {
                 int row = dataTable.convertRowIndexToModel(viewRow);
                 modelRows.add(row);
-                if (!tableModel.isRowNew(row)) keys.add(tableModel.getRowOriginalPkValues(row, pkNames));
+                if (!tableModel.grid().isNew(row)) keys.add(tableModel.grid().originalKeys(row, pkNames));
             }
         } catch (IllegalStateException e) {
             banner.warning(BANNER_DELETE, "Cannot delete", e.getMessage(), Map.of()); return;
@@ -1089,7 +1087,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 "Delete rows")) return;
 
         TableDraftState draftStore = project == null ? null : TableDraftState.getInstance(project);
-        TableDraftState.Draft remainingDraft = tableModel.captureDraft().withoutRows(modelRows);
+        TableDraftState.Draft remainingDraft = tableModel.grid().captureDraft().withoutRows(modelRows);
         setMutationRunning(true);
         DatabaseUi.status(statusLabel, "Deleting saved rows…", DatabaseUi.Tone.BUSY);
         tasks.submitMutation(() -> {
@@ -1125,53 +1123,18 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
     private void commitChanges() {
         if (isBusy() || !finishCellEditing()) return;
-        if (!tableModel.hasPendingChanges()) return;
+        if (!tableModel.grid().hasChanges()) return;
 
-        Map<CellCoord, String> errors = tableModel.getValidationErrors();
         // The footer and validation line already name the invalid cells, and Commit is disabled while they exist.
-        if (!errors.isEmpty()) return;
-
-        List<String> pkNames = tableMetadata.getPrimaryKeyColumnNames();
-
-        List<Map<String, Object>> inserts = new ArrayList<>();
-        List<DataService.RowUpdate> updates = new ArrayList<>();
+        if (!tableModel.grid().errors().isEmpty()) return;
+        GridModel.CommitPlan plan;
         try {
-                for (Map<String, Object> insertRow : tableModel.getNewRows()) {
-                    Map<String, Object> filteredMap = new LinkedHashMap<>();
-                    for (Map.Entry<String, Object> entry : insertRow.entrySet()) {
-                        String colName = entry.getKey();
-                        Object val = entry.getValue();
-                        if (val==RowDefaults.Value.USE_DEFAULT) continue;
-                        ColumnMetadata cm = tableMetadata.getColumn(colName);
-                        if (cm != null && cm.isAutoIncrement()) {
-                            if (val == null || "(Auto)".equalsIgnoreCase(String.valueOf(val))) {
-                                continue; // Let database auto-generate
-                            }
-                        }
-                        filteredMap.put(colName, convertInput(cm, val));
-                    }
-                    inserts.add(Collections.unmodifiableMap(filteredMap));
-                }
-
-                // 2. Process updates
-                if (!tableModel.getModifiedCells().isEmpty() && pkNames.isEmpty()) {
-                    throw new IllegalStateException("Cannot update records: Table has no primary key defined.");
-                }
-
-                Map<Integer, Map<String, Object>> changedRows = new LinkedHashMap<>();
-                for (CellCoord coord : tableModel.getModifiedCells().keySet()) {
-                    Object newVal = tableModel.getModifiedCells().get(coord);
-                    String colName = tableModel.getRawColumnName(coord.col);
-                    ColumnMetadata cm = tableMetadata.getColumn(colName);
-                    Object typedVal = convertInput(cm, newVal);
-                    changedRows.computeIfAbsent(coord.row, row -> new LinkedHashMap<>()).put(colName, typedVal);
-                }
-                for (Map.Entry<Integer, Map<String, Object>> row : changedRows.entrySet()) {
-                    updates.add(new DataService.RowUpdate(row.getValue(), tableModel.getRowOriginalPkValues(row.getKey(), pkNames)));
-                }
+            plan = tableModel.grid().commitPlan(tableMetadata.getPrimaryKeyColumnNames());
         } catch (Exception e) {
             banner.warning(BANNER_COMMIT, "Cannot commit", e.getMessage(), Map.of()); return;
         }
+        List<Map<String, Object>> inserts = plan.inserts();
+        List<DataService.RowUpdate> updates = plan.updates();
         TableDraftState draftStore = project == null ? null : TableDraftState.getInstance(project);
         setMutationRunning(true);
         DatabaseUi.status(statusLabel, "Committing changes…", DatabaseUi.Tone.BUSY);
@@ -1219,7 +1182,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
     private String draftKey() { return "table:" + config.getId() + ":" + databaseName + ":" + tableMetadata.getName(); }
     public boolean hasPendingChanges() {
-        return tableModel.hasPendingChanges() || dataTable.isEditing() || cellDetails != null && cellDetails.isEditing();
+        return tableModel.grid().hasChanges() || dataTable.isEditing() || cellDetails != null && cellDetails.isEditing();
     }
     @Override public void close() {
         if (cellDetails != null) cellDetails.dismissCopiedHint();
@@ -1302,9 +1265,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         if(disposed || isBusy() || !finishCellEditing()) return;
         List<List<Object>> rows = new ArrayList<>();
         if(scope==ExportScope.SELECTED) {
-            for(int selected:dataTable.getSelectedRows()) rows.add(new ArrayList<>(tableModel.rows.get(dataTable.convertRowIndexToModel(selected))));
+            for(int selected:dataTable.getSelectedRows()) rows.add(tableModel.grid().currentRow(dataTable.convertRowIndexToModel(selected)));
             if(rows.isEmpty()) { statusLabel.setText("Select rows to export."); return; }
-        } else if(scope==ExportScope.PAGE) for(List<Object> row:tableModel.rows) rows.add(new ArrayList<>(row));
+        } else if(scope==ExportScope.PAGE) rows.addAll(tableModel.grid().currentRows());
         if(rows.stream().anyMatch(row -> row.stream().anyMatch(TruncatedValue.class::isInstance))) {
             banner.warning(BANNER_EXPORT, "Some displayed values are truncated and would export incomplete",
                     "Export all persisted rows instead; it fails rather than truncating oversized values.",
@@ -1318,7 +1281,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         if (targetWrapper == null) return;
 
         File targetFile = targetWrapper.getFile();
-        QueryResult result = QueryResult.forResultSet(new ArrayList<>(tableModel.columns), new ArrayList<>(tableModel.types), rows, 0);
+        QueryResult result = QueryResult.forResultSet(new ArrayList<>(tableModel.grid().columns()), new ArrayList<>(tableModel.grid().types()), rows, 0);
         setReadRunning(true);
         DatabaseUi.status(statusLabel, "Exporting " + (scope == ExportScope.ALL_PERSISTED ? "persisted rows" : "displayed rows") + "…", DatabaseUi.Tone.BUSY);
         tasks.submit(() -> {
@@ -1342,454 +1305,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     }
 
     public static String validateCellValue(ColumnMetadata column,Object value) { return CellValueConverter.validate(DatabaseType.MYSQL,column,value); }
-    private String validateInput(ColumnMetadata column,Object value) { return CellValueConverter.validate(config.getType(),column,value); }
     public static Object parseTypedValue(ColumnMetadata column,Object value) { return CellValueConverter.convert(DatabaseType.MYSQL,column,value); }
-    private Object convertInput(ColumnMetadata column,Object value) { return CellValueConverter.convert(config.getType(),column,value); }
-
-    // Inner classes
-    private static class CellCoord {
-        final int row;
-        final int col;
-        CellCoord(int r, int c) { this.row = r; this.col = c; }
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
-            CellCoord that = (CellCoord) o;
-            return row == that.row && col == that.col;
-        }
-        @Override
-        public int hashCode() { return Objects.hash(row, col); }
-    }
-
-    private class EditableTableModel extends AbstractTableModel implements com.segfault03.ideadb.model.KeyTableModel {
-        @Override public boolean isForeignKeyColumn(int column) {
-            ColumnMetadata metadata = getColumnMeta(column);
-            return metadata != null && metadata.isForeignKey();
-        }
-        @Override public boolean isPrimaryKeyColumn(int column) {
-            ColumnMetadata metadata = getColumnMeta(column);
-            return metadata != null && metadata.isPrimaryKey();
-        }
-
-        private List<String> columns = new ArrayList<>();
-        private List<String> types = new ArrayList<>();
-        private List<ColumnMetadata> columnMetaList = new ArrayList<>();
-        private List<List<Object>> originalRows = new ArrayList<>();
-        private List<List<Object>> rows = new ArrayList<>();
-
-        private final Map<CellCoord, Object> modifiedCells = new HashMap<>();
-        private final List<Map<String, Object>> newRows = new ArrayList<>();
-        private final Map<CellCoord, String> validationErrors = new HashMap<>();
-
-        /** Returns true when the column layout changed; an unchanged layout keeps widths and selection. */
-        public boolean setData(List<String> cols, List<String> typs, List<List<Object>> r) {
-            boolean sameLayout = cols.equals(columns) && typs.equals(types);
-            this.columns = new ArrayList<>(cols);
-            this.types = new ArrayList<>(typs);
-            this.columnMetaList = new ArrayList<>();
-            for (int i = 0; i < cols.size(); i++) {
-                String c = cols.get(i);
-                ColumnMetadata cm = tableMetadata.getColumn(c);
-                if (cm == null) {
-                    String t = (i < typs.size()) ? typs.get(i) : "VARCHAR";
-                    cm = new ColumnMetadata(c, t, java.sql.Types.VARCHAR, 0, 0, true, false, false, null);
-                }
-                columnMetaList.add(cm);
-            }
-
-            this.originalRows = new ArrayList<>();
-            this.rows = new ArrayList<>();
-            for (List<Object> row : r) {
-                this.originalRows.add(new ArrayList<>(row));
-                this.rows.add(new ArrayList<>(row));
-            }
-            this.modifiedCells.clear();
-            this.newRows.clear();
-            this.validationErrors.clear();
-            if (sameLayout) fireTableDataChanged(); else fireTableStructureChanged();
-            return !sameLayout;
-        }
-
-        /** After a successful commit the saved values are the new baseline, even if the reload that follows fails. */
-        void markCommitted() {
-            originalRows = new ArrayList<>();
-            for (List<Object> row : rows) originalRows.add(new ArrayList<>(row));
-            modifiedCells.clear();
-            newRows.clear();
-            validationErrors.clear();
-            fireTableDataChanged();
-        }
-
-        TableDraftState.Draft captureDraft() { return TableDraftState.Draft.capture(columns, types, originalRows, rows); }
-        void refreshColumnMetadata() {
-            columnMetaList.clear();
-            for (String column : columns) columnMetaList.add(tableMetadata.getColumn(column));
-            validationErrors.clear();
-            for (int row = 0; row < rows.size(); row++) {
-                for (int col = 0; col < columns.size(); col++) {
-                    if (!isRowNew(row) && !isCellModified(row,col)) continue;
-                    ColumnMetadata metadata = getColumnMeta(col);
-                    if (isRowNew(row) && metadata != null && metadata.isAutoIncrement() && "(Auto)".equals(rows.get(row).get(col))) {
-                        rows.get(row).set(col, RowDefaults.Value.USE_DEFAULT);
-                        newRows.get(row - originalRows.size()).put(columns.get(col), RowDefaults.Value.USE_DEFAULT);
-                    }
-                    String error = validateInput(getColumnMeta(col), rows.get(row).get(col));
-                    if (error != null) validationErrors.put(new CellCoord(row,col),error);
-                }
-            }
-            fireTableStructureChanged();
-        }
-        void restoreDraft(TableDraftState.Draft draft) {
-            setData(draft.columns, draft.types, draft.originalValues());
-            rows = new ArrayList<>();
-            for (List<Object> row : draft.values()) rows.add(new ArrayList<>(row));
-            for (int row = 0; row < rows.size(); row++) {
-                if (isRowNew(row)) {
-                    Map<String,Object> values = new LinkedHashMap<>();
-                    for (int col = 0; col < columns.size(); col++) {
-                        ColumnMetadata metadata = getColumnMeta(col);
-                        // Older drafts stored the automatic value as display text.
-                        if (metadata != null && metadata.isAutoIncrement() && "(Auto)".equals(rows.get(row).get(col)))
-                            rows.get(row).set(col, RowDefaults.Value.USE_DEFAULT);
-                        values.put(columns.get(col), rows.get(row).get(col));
-                    }
-                    newRows.add(values);
-                } else {
-                    for (int col = 0; col < columns.size(); col++) {
-                        Object original = originalRows.get(row).get(col);
-                        Object restored = rows.get(row).get(col);
-                        if (sameDatabaseValue(getColumnMeta(col), original, restored)) {
-                            rows.get(row).set(col, original);
-                        } else {
-                            modifiedCells.put(new CellCoord(row,col), restored);
-                        }
-                    }
-                }
-            }
-            refreshColumnMetadata();
-            updatePendingChangesState();
-        }
-
-        public ColumnMetadata getColumnMeta(int col) {
-            if (col >= 0 && col < columnMetaList.size()) {
-                return columnMetaList.get(col);
-            }
-            return null;
-        }
-
-        public void addNewRow() {
-            List<Object> blank = new ArrayList<>();
-            Map<String, Object> newRowMap = new HashMap<>();
-            int newRowModelIndex = rows.size();
-            for (int i = 0; i < columns.size(); i++) {
-                String col = columns.get(i);
-                ColumnMetadata cm = (i < columnMetaList.size()) ? columnMetaList.get(i) : null;
-                Object value=RowDefaults.initialValue(cm);
-                blank.add(value); newRowMap.put(col,value);
-                String error=validateInput(cm,value);
-                if(error!=null) validationErrors.put(new CellCoord(newRowModelIndex,i),error);
-            }
-            rows.add(blank);
-            newRows.add(newRowMap);
-            fireTableRowsInserted(rows.size() - 1, rows.size() - 1);
-        }
-
-        public boolean hasPendingChanges() {
-            return !modifiedCells.isEmpty() || !newRows.isEmpty();
-        }
-
-        public int getPendingChangesCount() {
-            return modifiedCells.size() + newRows.size();
-        }
-
-        public Map<CellCoord, Object> getModifiedCells() { return modifiedCells; }
-        public List<Map<String, Object>> getNewRows() { return newRows; }
-        public Map<CellCoord, String> getValidationErrors() { return validationErrors; }
-
-        public String getValidationError(CellCoord coord) {
-            return validationErrors.get(coord);
-        }
-
-        public Map<String, Object> getRowPkValues(int row, List<String> pkNames) {
-            Map<String, Object> map = new HashMap<>();
-            for (String pk : pkNames) {
-                int colIdx = getColumnIndex(pk);
-                if (colIdx >= 0) {
-                    map.put(pk, rows.get(row).get(colIdx));
-                }
-            }
-            return map;
-        }
-
-        public Map<String, Object> getRowOriginalPkValues(int row, List<String> pkNames) {
-            return RowIdentity.originalKeys(columns, originalRows.get(row), pkNames);
-        }
-
-        public void removeRows(List<Integer> selected) {
-            List<Integer> sorted = selected.stream().distinct().sorted().toList();
-            Map<CellCoord, Object> remaining = new HashMap<>();
-            modifiedCells.forEach((coord, value) -> {
-                if (!sorted.contains(coord.row)) {
-                    int shift = (int) sorted.stream().filter(row -> row < coord.row).count();
-                    remaining.put(new CellCoord(coord.row - shift, coord.col), value);
-                }
-            });
-            for (int i = sorted.size() - 1; i >= 0; i--) {
-                int row = sorted.get(i);
-                if (row >= originalRows.size()) newRows.remove(row - originalRows.size());
-                else originalRows.remove(row);
-                rows.remove(row);
-            }
-            modifiedCells.clear(); modifiedCells.putAll(remaining);
-            validationErrors.clear();
-            for (int row = 0; row < rows.size(); row++) {
-                for (int col = 0; col < columns.size(); col++) {
-                    if (!isRowNew(row) && !isCellModified(row,col)) continue;
-                    String error = validateInput(getColumnMeta(col), rows.get(row).get(col));
-                    if (error != null) validationErrors.put(new CellCoord(row, col), error);
-                }
-            }
-            fireTableDataChanged();
-        }
-
-        public int getColumnIndex(String name) {
-            for (int i = 0; i < columns.size(); i++) {
-                if (columns.get(i).equalsIgnoreCase(name)) return i;
-            }
-            return -1;
-        }
-
-        public String getRawColumnName(int col) {
-            if (col >= 0 && col < columns.size()) {
-                return columns.get(col);
-            }
-            return "";
-        }
-
-        @Override public int getRowCount() { return rows.size(); }
-        @Override public int getColumnCount() { return columns.size(); }
-
-        @Override public String getColumnName(int col) {
-            return columns.get(col);
-        }
-
-        @Override
-        public boolean isCellEditable(int row, int col) {
-            ColumnMetadata metadata = getColumnMeta(col);
-            return !isBusy() && !disposed && !tableMetadata.isView() && (metadata == null || !metadata.isGenerated())
-                    && !(getValueAt(row, col) instanceof TruncatedValue);
-        }
-
-        @Override public Object getValueAt(int row, int col) {
-            if (row < rows.size() && col < rows.get(row).size()) {
-                return rows.get(row).get(col);
-            }
-            return null;
-        }
-
-        public boolean isCellModified(int row, int col) {
-            return modifiedCells.containsKey(new CellCoord(row, col));
-        }
-
-        public boolean isRowNew(int row) {
-            return row >= originalRows.size();
-        }
-
-        public Object getOriginalValue(int row, int col) {
-            if (row < originalRows.size() && col < originalRows.get(row).size()) {
-                return originalRows.get(row).get(col);
-            }
-            return null;
-        }
-
-        @Override public void setValueAt(Object val, int row, int col) {
-            if (row < rows.size() && col < rows.get(row).size()) {
-                ColumnMetadata cm = getColumnMeta(col);
-                if (!isCellEditable(row, col)) return;
-
-                CellCoord coord = new CellCoord(row, col);
-                boolean existingRow = row < originalRows.size();
-                Object originalValue = existingRow ? originalRows.get(row).get(col) : null;
-                boolean unchanged = existingRow && sameDatabaseValue(cm, originalValue, val);
-                Object processedVal = unchanged ? originalValue : val;
-                rows.get(row).set(col, processedVal);
-
-                // An unchanged database value is already valid as stored, even if its JDBC
-                // representation differs from the editor's String value.
-                String validationError = unchanged ? null : validateInput(cm, processedVal);
-                if (validationError != null) {
-                    validationErrors.put(coord, validationError);
-                } else {
-                    validationErrors.remove(coord);
-                }
-
-                if (existingRow) {
-                    if (unchanged) {
-                        modifiedCells.remove(coord);
-                    } else {
-                        modifiedCells.put(coord, processedVal);
-                    }
-                } else {
-                    int newRowIdx = row - originalRows.size();
-                    if (newRowIdx < newRows.size()) {
-                        newRows.get(newRowIdx).put(columns.get(col), processedVal);
-                    }
-                }
-                fireTableCellUpdated(row, col);
-                updatePendingChangesState();
-            }
-        }
-    }
-
-    private boolean sameDatabaseValue(ColumnMetadata column, Object original, Object candidate) {
-        if (Objects.deepEquals(original, candidate)) return true;
-        if (original == null || candidate == null) return false;
-        if (column == null) return Objects.equals(String.valueOf(original), String.valueOf(candidate));
-
-        try {
-            Object originalTyped = convertInput(column, original);
-            Object candidateTyped = convertInput(column, candidate);
-            if (originalTyped instanceof BigDecimal originalDecimal
-                    && candidateTyped instanceof BigDecimal candidateDecimal) {
-                return originalDecimal.compareTo(candidateDecimal) == 0;
-            }
-            return Objects.deepEquals(originalTyped, candidateTyped);
-        } catch (IllegalArgumentException invalidValue) {
-            // Preserve an uneditable legacy database value until the user actually changes it.
-            return Objects.equals(String.valueOf(original), String.valueOf(candidate));
-        }
-    }
-
-    private class CellHighlightRenderer extends DefaultTableCellRenderer {
-
-        // Modified existing cell (UPDATE): Ocean / Cyan highlight
-        private final JBColor modifiedBg = new JBColor(new Color(205, 232, 255), new Color(24, 72, 115));
-        private final JBColor modifiedFg = new JBColor(new Color(0, 45, 120), new Color(175, 225, 255));
-        private final JBColor modifiedBorder = new JBColor(new Color(28, 125, 225), new Color(65, 155, 250));
-        private final JBColor modifiedSelBg = new JBColor(new Color(175, 215, 250), new Color(36, 96, 152));
-
-        // New inserted row cell (INSERT): Mint / Emerald highlight
-        private final JBColor newRowBg = new JBColor(new Color(220, 245, 225), new Color(24, 70, 44));
-        private final JBColor newRowFg = new JBColor(new Color(15, 90, 40), new Color(145, 240, 175));
-        private final JBColor newRowBorder = new JBColor(new Color(38, 155, 78), new Color(72, 190, 118));
-        private final JBColor newRowSelBg = new JBColor(new Color(195, 235, 205), new Color(34, 92, 60));
-
-        // Validation Error: Rose / Red highlight
-        private final JBColor errorBg = new JBColor(new Color(255, 225, 225), new Color(90, 25, 30));
-        private final JBColor errorFg = new JBColor(new Color(180, 20, 20), new Color(255, 130, 130));
-        private final JBColor errorBorder = new JBColor(new Color(220, 40, 40), new Color(240, 70, 70));
-        private final JBColor errorSelBg = new JBColor(new Color(255, 200, 200), new Color(115, 35, 40));
-
-        private final JBColor autoFg = new JBColor(new Color(120, 120, 120), new Color(155, 155, 155));
-        private final JBColor inspectedBg = new JBColor(new Color(232, 241, 255), new Color(40, 52, 71));
-        private final JBColor inspectedRowBg = new JBColor(new Color(246, 249, 253), new Color(37, 42, 50));
-        private final JBColor inspectedBorder = new JBColor(new Color(56, 104, 204), new Color(110, 163, 255));
-
-        @Override
-        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
-                                                       boolean hasFocus, int row, int column) {
-            if (dataTable.getSelectedHeaderColumn() >= 0) {
-                isSelected = false;
-                hasFocus = false;
-            }
-            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-
-            setFont(table.getFont());
-            setBorder(JBUI.Borders.empty(0, 8));
-            int modelRow = table.convertRowIndexToModel(row);
-            int modelCol = table.convertColumnIndexToModel(column);
-            CellCoord coord = new CellCoord(modelRow, modelCol);
-
-            String errorMsg = tableModel.getValidationError(coord);
-            boolean isModified = tableModel.isCellModified(modelRow, modelCol);
-            boolean isNewRow = tableModel.isRowNew(modelRow);
-            ColumnMetadata cm = tableModel.getColumnMeta(modelCol);
-            boolean isAuto = cm != null && cm.isAutoIncrement();
-            boolean numeric = cm != null && switch (cm.getDataType()) {
-                case Types.TINYINT, Types.SMALLINT, Types.INTEGER, Types.BIGINT,
-                        Types.NUMERIC, Types.DECIMAL, Types.REAL, Types.FLOAT, Types.DOUBLE -> true;
-                default -> false;
-            };
-            setHorizontalAlignment(numeric || value instanceof Number ? SwingConstants.RIGHT : SwingConstants.LEFT);
-
-            if (errorMsg != null) {
-                c.setBackground(isSelected ? errorSelBg : errorBg);
-                c.setForeground(errorFg);
-                setFont(table.getFont());
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(errorBorder, JBUI.scale(2)),
-                        JBUI.Borders.empty(0, 6)
-                ));
-            } else if (isNewRow) {
-                c.setBackground(isSelected ? newRowSelBg : newRowBg);
-                c.setForeground(newRowFg);
-                setFont(table.getFont());
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, JBUI.scale(2), 0, 0, newRowBorder),
-                        JBUI.Borders.empty(0, 6)
-                ));
-                if (isAuto && value == RowDefaults.Value.USE_DEFAULT) {
-                    c.setForeground(autoFg);
-                    setFont(getFont().deriveFont(Font.ITALIC));
-                }
-            } else if (isModified) {
-                c.setBackground(isSelected ? modifiedSelBg : modifiedBg);
-                c.setForeground(modifiedFg);
-                setFont(table.getFont());
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, JBUI.scale(2), 0, 0, modifiedBorder),
-                        JBUI.Borders.empty(0, 6)
-                ));
-            } else {
-                if (isSelected) {
-                    c.setBackground(table.getSelectionBackground());
-                    c.setForeground(table.getSelectionForeground());
-                    setFont(getFont().deriveFont(Font.PLAIN));
-                } else {
-                    c.setBackground(inspectorVisible && cellDetails != null && !cellDetails.isColumnMode()
-                            && modelRow == cellDetails.inspectedRow() ? inspectedRowBg : table.getBackground());
-                    if (value == null) {
-                        c.setForeground(table.getForeground());
-                        setFont(getFont().deriveFont(Font.ITALIC));
-                    } else if (isAuto) {
-                        c.setForeground(table.getForeground());
-                        setFont(getFont().deriveFont(Font.PLAIN));
-                    } else {
-                        c.setForeground(table.getForeground());
-                        setFont(getFont().deriveFont(Font.PLAIN));
-                    }
-                }
-            }
-
-            if (hasFocus && errorMsg == null) {
-                setBorder(BorderFactory.createCompoundBorder(
-                        JBUI.Borders.customLine(JBColor.namedColor("Component.focusColor", new JBColor(0x3574F0, 0x548AF7))),
-                        JBUI.Borders.empty(0, 7)));
-            }
-            if (dataTable.getSelectedHeaderColumn() < 0 && inspectorVisible && cellDetails != null && !cellDetails.isColumnMode()
-                    && modelRow == cellDetails.inspectedRow() && modelCol == cellDetails.inspectedColumn()
-                    && errorMsg == null) {
-                if (!isModified && !isNewRow) {
-                    setBackground(inspectedBg);
-                    setForeground(table.getForeground());
-                }
-                setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(inspectedBorder, JBUI.scale(2)), JBUI.Borders.empty(0, 6)));
-            }
-            // SQL NULL and DEFAULT stay italic in every row state, so they never read as the text 'NULL' or '(Default)'.
-            if (value == null || value == RowDefaults.Value.USE_DEFAULT) setFont(getFont().deriveFont(Font.ITALIC));
-            if (value == null) {
-                setText("NULL");
-            } else if (value instanceof byte[] bytes) {
-                setText(CellValuePresentation.abbreviated(bytes));
-            } else if (value instanceof TruncatedValue cut) {
-                setText(CellValuePresentation.abbreviated(cut));
-            } else if (isAuto && value == RowDefaults.Value.USE_DEFAULT) {
-                setText("(Auto)");
-            }
-            return c;
-        }
-    }
 
 }
