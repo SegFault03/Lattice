@@ -34,7 +34,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
-- T1.5 find in grid (Ctrl+F) and quick filter from a cell: UI work, research and concepts first. Then the rest of milestone 0.3 in `ROADMAP.md` order (T1.6 undo/redo builds on the immutable `ChangeSet`).
+- T1.5 (in progress): research done (`.temp/research/t1.5-find-filter.md`, not tracked: DataGrip, DBeaver find and filters, TablePlus, Beekeeper, pgAdmin, Excel, IntelliJ speed search). Concepts round 1: https://claude.ai/artifact/8eQvsMzbkPu1eeFc5sjh53 (A find bar, B find filters, C type to find, radical; quick filter writes WHERE, NULL-safe). Recommended A. Waiting for the owner's pick; build nothing before it. Study: `design/table-find/` (`python3 design/table-find/render.py`; frames in `.temp/concepts/table-find/raw/`). Then the rest of milestone 0.3 in `ROADMAP.md` order (T1.6 undo/redo builds on the immutable `ChangeSet`).
 
 ## Known gaps and findings
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
