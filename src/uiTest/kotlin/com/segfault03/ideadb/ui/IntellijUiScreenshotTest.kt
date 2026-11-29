@@ -813,16 +813,15 @@ class IntellijUiScreenshotTest {
                         waitUntil("downloaded driver ready for connection testing") { failureTest.component.isEnabled() }
                         // Switching to JDBC URL resizes the modal. Xvfb can lose Robot
                         // clicks at its old coordinates; dispatch the real button action
-                        // on the IDE EDT and still require the backend's failure dialog.
+                        // on the IDE EDT and still require the backend's failure, now in the dialog's banner.
                         withContext(OnDispatcher.EDT) { cast(failureTest.component, LiveToolbarButton::class).doClick() }
                         waitUntil("failed connection status from the downloaded driver") {
                             mysqlDialog.hasSubtext("Connection failed · Check the settings")
                         }
-                        frame.x(DialogUiComponent::class.java) { byTitle("Connection Failed") }.waitFound().also {
-                            captureScreen(screenshotsDirectory.resolve("mysql-connection-failure.png"))
-                            it.pressButton("OK")
+                        waitUntil("connection failure banner") {
+                            mysqlDialog.xx { byJavaClass("com.intellij.ui.InlineBanner") }.list().any { it.hasSubtext("Connection failed") && it.hasSubtext("Test again") }
                         }
-                        captureScreen(screenshotsDirectory.resolve("mysql-connection-failure-inline.png"))
+                        captureScreen(screenshotsDirectory.resolve("mysql-connection-failure.png"))
                         downloadedButtonEnabledAfterModeSwitch = mysqlDownloadButton.component.isEnabled()
                         check(downloadedButtonEnabledAfterModeSwitch == false) {
                             "A retained driver must remain unavailable for download after a failed connection test"
