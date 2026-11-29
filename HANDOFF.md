@@ -60,10 +60,10 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - `ui/GridCellRenderer` (moved out of the panel; in `ui` because `CellValuePresentation` is package-private) reads the inspected cell through `GridCellRenderer.Inspection`.
   - `TableDataEditorPanel` lost `EditableTableModel`, `CellCoord`, `sameDatabaseValue` and the renderer (1,795 → 1,310 lines). Page, sort and filter state stay in the panel until T1.2.
   - Small behaviour changes: insert columns are sent in column order (was hash order); a result column the table does not describe edits as nullable text after a metadata refresh too (was: no metadata); the footer's first invalid cell is the first in reading order (was hash order).
-  - Verified: `./gradlew test` (new `GridModelTest`, 5). Real-IDE review run started, not yet confirmed.
+  - Verified: `./gradlew test` (new `GridModelTest`, 5) and the full real-IDE review run (`-Plattice.ui.review=true`, mirror for drivers).
 
 ## Next
-- Confirm the review run on the grid spike, then tick T1.1 in `ROADMAP.md` and continue with T1.2 (server-side sort; move page/sort/filter state into the grid).
+- T1.2 server-side sort by header click (Shift for multi-column); move page/sort/filter state from the panel into the grid first.
 
 ## Known gaps and findings
 - Narrow tool windows clip the tree row's tag; the tooltip carries it (approved).
