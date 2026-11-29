@@ -95,6 +95,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (chosen B Deletes wait for Commit with C's row gutter; concept code deleted after accept).
 - Concept artifacts: copy and paste (T1.4), https://claude.ai/artifact/MkX2QFzc2b9MSha4oP2vTq (chosen A Copy As menu with B's paste tint; concept code deleted after accept).
 - Concept artifacts: find and quick filter (T1.5), https://claude.ai/artifact/8eQvsMzbkPu1eeFc5sjh53 (chosen A Find bar; concept code deleted after accept).
+- Concept artifacts: undo (T1.6), https://claude.ai/artifact/9Q1viq78Nza1pb2HViEXPD (round 1, awaiting the owner's pick; study in `design/table-undo/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.

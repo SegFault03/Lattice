@@ -36,7 +36,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
-- Then milestone 0.3 in `ROADMAP.md` order: T1.6 undo/redo of staged edits (builds on the immutable `ChangeSet`), T1.7 record view.
+- T1.6 (in progress): research `.temp/research/t1.6-undo.md` (not tracked; database clients document only all-or-nothing discard; Office has a history dropdown). Concepts round 1: https://claude.ai/artifact/9Q1viq78Nza1pb2HViEXPD (A keys and named cell-menu items, B toolbar Undo with history list, C staged-changes log, radical). Recommended A plus an 'Undo to' submenu when 2+ steps. Engine: undo stack of `ChangeSet` snapshots (new rows derive from inserts, so a snapshot restores everything); cleared on commit, revert all and reload. Waiting for the owner's pick. Study: `design/table-undo/`.
+- Then T1.7 record view.
 
 ## Known gaps and findings
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
