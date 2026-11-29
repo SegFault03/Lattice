@@ -161,7 +161,7 @@ public class AlterTableDialog extends DialogWrapper {
                         editor.recoverBatch(loaded, completed, request.tableName());
                     } else editor.requireReload();
                     // Completed changes are no longer pending; the footer says what to do with the rest.
-                    editor.status(loaded == null ? "Columns not reloaded · Reload before retrying" : "Completed changes applied · Review the rest and retry",
+                    editor.holdStatus(loaded == null ? "Columns not reloaded · Reload before retrying" : "Completed changes applied · Review the rest and retry",
                             DatabaseUi.Tone.ERROR);
                     banner.error(null, "Batch stopped", message(error), loaded == null ? Map.of("Reload columns", this::loadColumns) : Map.of());
                 });

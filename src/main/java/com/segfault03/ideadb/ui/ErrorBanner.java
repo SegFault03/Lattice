@@ -42,7 +42,7 @@ public final class ErrorBanner extends JPanel {
 
     private void show(EditorNotificationPanel.Status status, String subject, String summary, String detail, Map<String, Runnable> actions) {
         this.subject = subject;
-        String reason = firstLine(detail);
+        String reason = reason(detail);
         InlineBanner banner = new InlineBanner(reason.isEmpty() ? summary : summary + ": " + reason, status);
         Map<String, Runnable> links = new LinkedHashMap<>(actions);
         if (detail != null && !detail.isBlank() && !detail.strip().equals(reason))
@@ -68,6 +68,13 @@ public final class ErrorBanner extends JPanel {
         setVisible(false);
         revalidate();
         repaint();
+    }
+
+    /** The first line of a driver message, without the statement echo HSQLDB appends (" in statement [CREATE …"). */
+    static String reason(String text) {
+        String line = firstLine(text);
+        int echo = line.indexOf(" in statement [");
+        return echo > 0 ? line.substring(0, echo) : line;
     }
 
     static String firstLine(String text) {
