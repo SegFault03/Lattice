@@ -63,7 +63,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - Verified: `./gradlew test` (new `GridModelTest`, 5) and the full real-IDE review run (`-Plattice.ui.review=true`, mirror for drivers).
 
 ## Next
-- T1.2 server-side sort by header click (Shift for multi-column); move page/sort/filter state from the panel into the grid first.
+- T1.2 server-side sort: concepts published, waiting for the owner's pick: https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc. A arrow in the header (name click still inspects), B header click sorts (inspect moves to menu, Alt+Enter), C sort keys replace the ORDER BY text (radical). Recommended: A's header with C's keys. Study: `design/table-sort/` (`python design/table-sort/render.py`, frames in `.temp/concepts/table-sort/`). Build after the pick: move page/sort/filter state from the panel into the grid first.
 
 ## Known gaps and findings
 - Narrow tool windows clip the tree row's tag; the tooltip carries it (approved).
