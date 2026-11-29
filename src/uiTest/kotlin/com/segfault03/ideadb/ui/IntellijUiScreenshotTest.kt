@@ -1294,6 +1294,40 @@ class IntellijUiScreenshotTest {
                 }
                 captureScreen(screenshotsDirectory.resolve("value-workspace-header-selection-following.png"))
 
+                // Header sort: the arrow at a header's trailing edge sorts through ORDER BY; the middle (above) still selects.
+                fun headerPoint(name: String, trailing: Boolean) = withContext(OnDispatcher.EDT) {
+                    val table = cast(dataGrid.component, LiveTableEditor::class)
+                    val header = table.getTableHeader()
+                    val columns = table.getColumnModel()
+                    val index = (0 until columns.getColumnCount()).first { columns.getColumn(it).getHeaderValue() == name }
+                    val left = (0 until index).sumOf { columns.getColumn(it).getWidth() }
+                    val width = columns.getColumn(index).getWidth()
+                    val location = header.getLocationOnScreen()
+                    Pair(index, Point(location.x + left + if (trailing) width - 16 else width / 2, location.y + header.getHeight() / 2))
+                }
+                fun press(point: Point, button: Int) = Robot().also { robot ->
+                    robot.mouseMove(point.x, point.y)
+                    robot.mousePress(button)
+                    robot.mouseRelease(button)
+                    robot.waitForIdle()
+                }
+                fun firstName(direction: String) = java.sql.DriverManager.getConnection(requireNotNull(jdbcFixture).jdbcUrl, "SA", "").use { conn ->
+                    conn.createStatement().use { it.executeQuery("SELECT \"name\" FROM PUBLIC.LATTICE_PEOPLE ORDER BY \"name\" $direction LIMIT 1").use { rows -> rows.next(); rows.getString(1) } }
+                }
+                val (nameIndex, nameArrow) = headerPoint("name", true)
+                press(nameArrow, InputEvent.BUTTON1_DOWN_MASK)
+                waitUntil("header arrow sorts ascending") { tableEditor.hasSubtext("Sorted by name") && tableCellText(dataGrid, 0, nameIndex) == firstName("ASC") }
+                captureScreen(screenshotsDirectory.resolve("table-sorted-name.png"))
+                press(nameArrow, InputEvent.BUTTON1_DOWN_MASK)
+                waitUntil("second click sorts descending") { tableCellText(dataGrid, 0, nameIndex) == firstName("DESC") }
+                press(headerPoint("status", false).second, InputEvent.BUTTON3_DOWN_MASK)
+                frame.x { byVisibleText("Add to Sort") }.waitFound().click()
+                waitUntil("header menu adds a sort level") { tableEditor.hasSubtext("Sorted by name, status") }
+                captureScreen(screenshotsDirectory.resolve("table-sorted-multi.png"))
+                press(headerPoint("name", false).second, InputEvent.BUTTON3_DOWN_MASK)
+                frame.x { byVisibleText("Clear Sort") }.waitFound().click()
+                waitUntil("Clear Sort returns to key order") { !tableEditor.hasSubtext("Sorted by") && tableEditor.hasSubtext("rows ·") }
+
                 dataGrid.clickCell(0, 3)
                 waitUntil("Amelia email details reopened") { details.hasSubtext("amelia.brooks@example.com") }
                 val oppositeThemes = if (themeId.contains("Dark", true) || themeId == "Darcula")

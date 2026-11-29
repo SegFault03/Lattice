@@ -18,6 +18,7 @@ import com.segfault03.ideadb.editor.DatabaseEditorManager;
 import com.segfault03.ideadb.grid.CellValue;
 import com.segfault03.ideadb.grid.GridModel;
 import com.segfault03.ideadb.grid.GridTableModel;
+import com.segfault03.ideadb.grid.SortOrder;
 import com.segfault03.ideadb.dialog.AlterTableDialog;
 import com.segfault03.ideadb.model.ColumnMetadata;
 import com.segfault03.ideadb.model.ConnectionConfig;
@@ -463,9 +464,33 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 SwingUtilities.invokeLater(() -> openCellDetails(row, col));
             }
         });
+        dataTable.setSortMarkers(this::sortMarker);
+        MouseAdapter headerSort = new MouseAdapter() {
+            @Override public void mouseMoved(MouseEvent event) {
+                int view = dataTable.getTableHeader().columnAtPoint(event.getPoint());
+                dataTable.setSortHoverColumn(view < 0 ? -1 : dataTable.convertColumnIndexToModel(view));
+            }
+            @Override public void mouseExited(MouseEvent event) { dataTable.setSortHoverColumn(-1); }
+            @Override public void mousePressed(MouseEvent event) { showHeaderMenu(event); }
+            @Override public void mouseReleased(MouseEvent event) { showHeaderMenu(event); }
+            private void showHeaderMenu(MouseEvent event) {
+                if (!event.isPopupTrigger()) return;
+                int view = dataTable.getTableHeader().columnAtPoint(event.getPoint());
+                if (view >= 0 && finishGridCellEditing())
+                    headerMenu(dataTable.convertColumnIndexToModel(view)).show(event.getComponent(), event.getX(), event.getY());
+            }
+        };
+        dataTable.getTableHeader().addMouseListener(headerSort);
+        dataTable.getTableHeader().addMouseMotionListener(headerSort);
         dataTable.getTableHeader().addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent event) {
                 if (!SwingUtilities.isLeftMouseButton(event) || event.getClickCount() != 1) return;
+                // The arrow at the trailing edge sorts; the rest of the header selects the column for the inspector.
+                int sortColumn = dataTable.sortMarkerColumnAt(event.getPoint());
+                if (sortColumn >= 0) {
+                    if (finishGridCellEditing()) sortBy(SortOrder.click(sortKeys(), tableModel.grid().column(sortColumn), event.isAltDown()));
+                    return;
+                }
                 int viewCol = dataTable.getTableHeader().columnAtPoint(event.getPoint());
                 if (viewCol < 0) return;
                 Rectangle bounds = dataTable.getTableHeader().getHeaderRect(viewCol);
@@ -691,6 +716,65 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         clearFilterBtn.setEnabled(available && (!whereInput.text().isEmpty() || !orderInput.text().isEmpty()));
         filterBtn.setEnabled(available && !tableModel.grid().hasChanges()
                 && canApplyFilter(whereInput.text(), orderInput.text(), appliedWhere, appliedOrder));
+        dataTable.setSortEnabled(canSort());
+    }
+
+    /** Sorting reloads the page, so it waits for pending edits to be committed or reverted, like Apply. */
+    private boolean canSort() {
+        return !isBusy() && !disposed && !tableUnavailable && !tableModel.grid().hasChanges();
+    }
+
+    /** The applied ORDER BY as header keys; empty when it is blank or not a plain list of this page's columns. */
+    private List<SortOrder.Key> sortKeys() {
+        List<SortOrder.Key> keys = SortOrder.parse(appliedOrder, tableModel.grid().columns());
+        return keys == null ? List.of() : keys;
+    }
+
+    private DatabaseTable.SortMarker sortMarker(int modelColumn) {
+        List<SortOrder.Key> keys = sortKeys();
+        int index = SortOrder.indexOf(keys, tableModel.grid().column(modelColumn));
+        return index < 0 ? null : new DatabaseTable.SortMarker(keys.get(index).ascending(), keys.size() > 1 ? index + 1 : 0);
+    }
+
+    /** Writes the new keys into ORDER BY, the one source of truth, and reloads from the first page. */
+    private void sortBy(List<SortOrder.Key> keys) {
+        if (!canSort()) {
+            if (tableModel.grid().hasChanges()) DatabaseUi.status(statusLabel, "Commit or revert to sort", DatabaseUi.Tone.WARNING);
+            return;
+        }
+        orderInput.setText(SortOrder.format(keys, SqlDialects.of(config.getType())));
+        if (loadData(1, pageSize, false, false) && !keys.isEmpty())
+            DatabaseUi.status(statusLabel, "Sorting by " + String.join(", ", keys.stream().map(SortOrder.Key::column).toList()) + "…", DatabaseUi.Tone.BUSY);
+    }
+
+    private JPopupMenu headerMenu(int modelColumn) {
+        String column = tableModel.grid().column(modelColumn);
+        List<SortOrder.Key> keys = sortKeys();
+        boolean sortable = canSort(), key = SortOrder.indexOf(keys, column) >= 0;
+        JPopupMenu menu = DatabaseUi.popupMenu();
+        JMenuItem ascending = new JMenuItem("Sort Ascending", AllIcons.General.ArrowUp);
+        ascending.addActionListener(event -> sortBy(SortOrder.set(keys, column, true, false)));
+        JMenuItem descending = new JMenuItem("Sort Descending", AllIcons.General.ArrowDown);
+        descending.addActionListener(event -> sortBy(SortOrder.set(keys, column, false, false)));
+        JMenuItem add = new JMenuItem("Add to Sort");
+        add.setToolTipText("Sort by this column after the current ones; Alt+click its arrow does the same");
+        add.addActionListener(event -> sortBy(SortOrder.set(keys, column, true, true)));
+        JMenuItem clear = new JMenuItem("Clear Sort");
+        clear.addActionListener(event -> sortBy(List.of()));
+        for (JMenuItem item : List.of(ascending, descending)) item.setEnabled(sortable);
+        add.setEnabled(sortable && !keys.isEmpty() && !key);
+        clear.setEnabled(sortable && !appliedOrder.isBlank());
+        menu.add(ascending); menu.add(descending); menu.add(add); menu.add(clear);
+        menu.addSeparator();
+        JMenuItem inspect = new JMenuItem("Inspect Column", AllIcons.Actions.Preview);
+        inspect.addActionListener(event -> {
+            if (!finishGridCellEditing()) return;
+            int view = dataTable.convertColumnIndexToView(modelColumn);
+            dataTable.setSelectedHeaderColumn(modelColumn);
+            if (inspectorVisible) openColumnDetails(view); else toggleInspector();
+        });
+        menu.add(inspect);
+        return menu;
     }
 
     static boolean canApplyFilter(String where, String order, String appliedWhere, String appliedOrder) {
@@ -842,9 +926,13 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
                     boolean unstablePages = keys.isEmpty() && order.isEmpty();
                     String note = successNote == null ? "" : successNote + " · ";
+                    List<SortOrder.Key> sorted = sortKeys();
+                    dataTable.getTableHeader().repaint();
                     DatabaseUi.status(statusLabel, note + String.format("%s · %d ms · Total: %s",
                             QueryResult.formatRowCount(result.getRows().size()), result.getExecutionTimeMs(),
-                            totalRowCount >= 0 ? String.valueOf(totalRowCount) : "not counted") + (unstablePages ? " · No primary key: set ORDER BY for stable pages" : ""),
+                            totalRowCount >= 0 ? String.valueOf(totalRowCount) : "not counted")
+                            + (sorted.isEmpty() ? "" : " · Sorted by " + String.join(", ", sorted.stream().map(SortOrder.Key::column).toList()))
+                            + (unstablePages ? " · No primary key: set ORDER BY for stable pages" : ""),
                             unstablePages ? DatabaseUi.Tone.WARNING : successNote != null ? DatabaseUi.Tone.SUCCESS : DatabaseUi.Tone.NORMAL);
                     successNote = null;
                 });
@@ -870,8 +958,12 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                     if (autoRefresh) autoRefreshCombo.setSelectedIndex(0);
                     var actions = new LinkedHashMap<String, Runnable>();
                     actions.put("Retry", () -> loadData(requestedPage, requestedSize, true));
-                    if (!where.isEmpty() || !order.isEmpty()) actions.put("Clear filter", () -> {
+                    if (!where.isEmpty()) actions.put("Clear filter", () -> {
                         whereInput.setText("");
+                        orderInput.setText("");
+                        loadData(1, pageSize);
+                    });
+                    else if (!order.isEmpty()) actions.put("Clear sort", () -> {
                         orderInput.setText("");
                         loadData(1, pageSize);
                     });

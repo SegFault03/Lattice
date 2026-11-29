@@ -14,7 +14,44 @@ import java.awt.event.MouseEvent;
 
 /** Shared database grids with column-aligned headers and no hover surfaces. */
 public final class DatabaseTable extends JBTable {
+    /** A column's place in the sort: its direction and, when two or more columns sort, its 1-based level (else 0). */
+    public record SortMarker(boolean ascending, int level) {}
+
     private int selectedHeaderColumn = -1;
+    private java.util.function.IntFunction<SortMarker> sortMarkers;
+    private boolean sortEnabled = true;
+    private int sortHoverColumn = -1;
+
+    /** Turns on header sort markers; {@code markers} maps a model column to its marker, or null when it is not sorted. */
+    public void setSortMarkers(java.util.function.IntFunction<SortMarker> markers) {
+        sortMarkers = markers;
+        getTableHeader().repaint();
+    }
+
+    /** Dims the markers while sorting is unavailable (pending edits, a running operation). */
+    public void setSortEnabled(boolean enabled) {
+        if (sortEnabled == enabled) return;
+        sortEnabled = enabled;
+        getTableHeader().repaint();
+    }
+
+    /** The model column under the pointer, which shows a faint marker when it is not sorted. */
+    public void setSortHoverColumn(int modelColumn) {
+        if (sortHoverColumn == modelColumn) return;
+        sortHoverColumn = modelColumn;
+        getTableHeader().repaint();
+    }
+
+    /** The model column whose sort marker is at {@code point} in header coordinates, or -1. */
+    public int sortMarkerColumnAt(Point point) {
+        if (sortMarkers == null) return -1;
+        int view = getTableHeader().columnAtPoint(point);
+        if (view < 0) return -1;
+        Rectangle cell = getTableHeader().getHeaderRect(view);
+        // The marker area at the trailing edge, short of the column resize zone.
+        int trailing = cell.x + cell.width - point.x;
+        return trailing > JBUI.scale(4) && trailing <= HeaderRenderer.markerWidth() + JBUI.scale(8) ? convertColumnIndexToModel(view) : -1;
+    }
 
     public int getSelectedHeaderColumn() { return selectedHeaderColumn; }
 
@@ -125,6 +162,13 @@ public final class DatabaseTable extends JBTable {
     @Override public Point getToolTipLocation(MouseEvent event) { return null; }
 
     private static final class HeaderRenderer extends DefaultTableCellRenderer {
+        private Icon marker;
+        private String level = "";
+        private boolean markerEnabled;
+
+        /** Room kept at the trailing edge of every sortable header, so a sort never changes column widths. */
+        static int markerWidth() { return JBUI.scale(26); }
+
         @Override public boolean isOpaque() { return true; }
         @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
                                                                  boolean focus, int row, int column) {
@@ -147,16 +191,54 @@ public final class DatabaseTable extends JBTable {
             setForeground(table.getForeground());
             setFont(table.getFont().deriveFont(Font.BOLD));
             setHorizontalAlignment(SwingConstants.LEFT);
+            DatabaseTable grid = table instanceof DatabaseTable database ? database : null;
+            int modelColumn = table.convertColumnIndexToModel(column);
+            boolean sortable = grid != null && grid.sortMarkers != null;
+            int trailing = sortable ? markerWidth() : 0;
             setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createMatteBorder(0, 0, JBUI.scale(2), JBUI.scale(1), table.getGridColor()),
-                    JBUI.Borders.empty(4, 8)));
-            if (table instanceof DatabaseTable grid && grid.getSelectedHeaderColumn() == table.convertColumnIndexToModel(column)) {
+                    JBUI.Borders.empty(4, 8, 4, 8 + trailing)));
+            if (grid != null && grid.getSelectedHeaderColumn() == modelColumn) {
                 setBackground(new JBColor(0xE8F1FF, 0x283447));
                 setBorder(BorderFactory.createCompoundBorder(
                         BorderFactory.createLineBorder(new JBColor(0x3868CC, 0x6EA3FF), JBUI.scale(2)),
-                        JBUI.Borders.empty(2, 6, 4, 7)));
+                        JBUI.Borders.empty(2, 6, 4, 7 + trailing)));
+            }
+            SortMarker sort = sortable ? grid.sortMarkers.apply(modelColumn) : null;
+            marker = sort != null ? (sort.ascending() ? com.intellij.icons.AllIcons.General.ArrowUp : com.intellij.icons.AllIcons.General.ArrowDown)
+                    : sortable && grid.sortEnabled && grid.sortHoverColumn == modelColumn
+                    ? com.intellij.openapi.util.IconLoader.getDisabledIcon(com.intellij.icons.AllIcons.General.ArrowUp) : null;
+            markerEnabled = sort == null || grid.sortEnabled;
+            if (marker != null && !markerEnabled) marker = com.intellij.openapi.util.IconLoader.getDisabledIcon(marker);
+            level = sort != null && sort.level() > 0 ? String.valueOf(sort.level()) : "";
+            if (sort != null) {
+                String state = (sort.ascending() ? "Sorted ascending" : "Sorted descending") + (sort.level() > 0 ? ", level " + sort.level() : "");
+                String keys = getAccessibleContext().getAccessibleDescription();
+                getAccessibleContext().setAccessibleDescription(keys == null ? state : keys + "; " + state);
             }
             return this;
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            super.paintComponent(graphics);
+            if (marker == null) return;
+            Insets insets = getInsets();
+            Graphics2D copy = (Graphics2D) graphics.create();
+            try {
+                copy.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                Font font = getFont().deriveFont(Font.BOLD, Math.max(9f, getFont().getSize2D() - 2));
+                FontMetrics metrics = copy.getFontMetrics(font);
+                int levelWidth = level.isEmpty() ? 0 : metrics.stringWidth(level) + JBUI.scale(1);
+                int right = getWidth() - insets.right + markerWidth();
+                int x = right - levelWidth - marker.getIconWidth();
+                int middle = insets.top + (getHeight() - insets.top - insets.bottom) / 2;
+                marker.paintIcon(this, copy, x, middle - marker.getIconHeight() / 2);
+                if (!level.isEmpty()) {
+                    copy.setFont(font);
+                    copy.setColor(markerEnabled ? getForeground() : UIManager.getColor("Label.disabledForeground"));
+                    copy.drawString(level, right - levelWidth + JBUI.scale(1), middle + metrics.getAscent() / 2 - JBUI.scale(1));
+                }
+            } finally { copy.dispose(); }
         }
     }
 }
