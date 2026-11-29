@@ -79,14 +79,15 @@ class WorkflowPolicyTests(unittest.TestCase):
 
     def test_every_gradle_job_resolves_central_through_mirrors(self):
         # repo.maven.apache.org answers shared runners with 429, and Gradle does not fall back on 429.
-        jobs = test_suites.workflow_jobs(CI)
-        gradle = [name for name, body in jobs.items() if 'gradle/actions/setup-gradle@' in body]
-        self.assertTrue(gradle)
-        for name in gradle:
-            steps = re.split(r'(?=^      - )', jobs[name], flags=re.M)
-            setup = next(i for i, step in enumerate(steps) if 'gradle/actions/setup-gradle@' in step)
-            with self.subTest(job=name):
-                self.assertIn('run: python scripts/install-gradle-mirror.py', steps[setup + 1])
+        for workflow in (CI, RELEASE):
+            jobs = test_suites.workflow_jobs(workflow)
+            gradle = [name for name, body in jobs.items() if 'gradle/actions/setup-gradle@' in body]
+            self.assertTrue(gradle)
+            for name in gradle:
+                steps = re.split(r'(?=^      - )', jobs[name], flags=re.M)
+                setup = next(i for i, step in enumerate(steps) if 'gradle/actions/setup-gradle@' in step)
+                with self.subTest(job=name):
+                    self.assertIn('run: python scripts/install-gradle-mirror.py', steps[setup + 1])
         mirror = (ROOT / 'scripts/gradle/central-mirror.init.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('setOf("repo.maven.apache.org", "repo1.maven.org")', mirror)
 

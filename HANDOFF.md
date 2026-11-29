@@ -43,8 +43,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
-- Push CI failures were all HTTP 429 from Maven Central on the first dependency fetch (non-default branches get no Gradle cache restore). Every Gradle job now runs `python scripts/install-gradle-mirror.py` after `setup-gradle` (policy test in `test_ci_workflow.py`); the init script is tracked at `scripts/gradle/central-mirror.init.gradle.kts` and shared with `cloud-setup.sh`. `release.yml` still resolves from Central directly (not changed: release provenance).
-- `SegFault03/lattice-debug-builds`: change committed locally on branch `claude/safe-debug-builds` (`/home/user/lattice-debug-builds`), not pushed (the push was blocked in the session; needs the owner's approval). It splits build (read-only) from publish (write, runs no source code, verifies the ZIP's SHA-256), installs the mirror before Gradle (source installer or vendored copy), and makes re-runs replace the existing release's ZIP instead of failing on the duplicate tag.
+- Push CI failures were all HTTP 429 from Maven Central on the first dependency fetch (non-default branches get no Gradle cache restore). Every Gradle job now runs `python scripts/install-gradle-mirror.py` after `setup-gradle` (policy test in `test_ci_workflow.py`); the init script is tracked at `scripts/gradle/central-mirror.init.gradle.kts` and shared with `cloud-setup.sh`. `release.yml` runs the same step in its two Gradle jobs (owner's decision); the policy test covers both workflows.
+- `SegFault03/lattice-debug-builds`: `c22762d` on `main` (fast-forwarded from `claude/safe-debug-builds`). It splits build (read-only) from publish (write, runs no source code, verifies the ZIP's SHA-256), installs the mirror before Gradle (source installer or vendored copy), and makes re-runs replace the existing release's ZIP instead of failing on the duplicate tag.
 - actionlint was not run in the session (install blocked); YAML parsed and `bash -n` passed on every run block.
 
 ## Testing guides
