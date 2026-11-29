@@ -51,6 +51,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 ## Tokens
 - Location in code: `src/main/java/com/segfault03/ideadb/ui/DatabaseUi.java` (action colors `POSITIVE_ACTION_COLOR`, `PRIMARY_ACTION_COLOR`, button metrics, rounded fills of 10 and 6 scaled px).
 - Table editor row states (`ui/GridCellRenderer`): modified (ocean), new (mint), invalid (rose with a 2 px border), marked for deletion (rose tint 0xFCE8E8/0x4A2B2D, ink 0x9B2C2C/0xF2B8B5, struck through, no side bar). Sort markers: platform `AllIcons.General.ArrowUp/ArrowDown` in a 26 px reserved trailing area of each header, level number in bold at -2 pt (`DatabaseTable.HeaderRenderer`). Row gutter (`ui/RowGutter`): header background, disabled-foreground numbers, selection colors for whole selected rows.
+- Paste tint (`ui/PasteArrival`, painted by `GridCellRenderer`): `ConnectionArrival.ACCENT` at 22% over the cell's state colour.
 - Environment tag colors: `DatabaseUi.environmentColor(Environment)`, light/dark pairs with at least 4.5:1 on the panel backgrounds (production 0xAD241D/0xF2B8B5, staging 0x855000/0xF0BE6E, development 0x2A56A3/0xB4CEFB, local 0x3D6829/0xB4D9A3).
 - Spacing in the explorer home: 4-based (4, 8, 12, 16, 24), inline in `EmptyConnectionPanel` and `ExplorerRecentSection`. Radii, elevation: no token file; values are inline in `DatabaseUi`.
 - Dark theme: `JBColor` light/dark pairs and `_dark` SVG variants. Dynamic color: not applicable.
@@ -63,6 +64,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Personality (owner, 2026-11-26): quiet and IDE-native. Feedback 100-150 ms, state changes 150 ms, ease-out-quart (cubic-bezier(0.25, 1, 0.5, 1)), exits about 2/3 of entrances, no bounce, one authored moment per surface.
 - Instant by design (platform list behavior): filtering, moving the selection, expanding and collapsing, opening an item.
 - Explorer's authored moment (`ConnectionArrival`, painted by `DatabaseTreeCellRenderer`): a newly added connection's row rises 8 px and fades in over 240 ms on an accent tint (`ConnectionArrival.ACCENT`, 22%) that holds 200 ms and fades over 400 ms. The tint covers the row's icon and text, not the full tree width.
+- Table editor's authored moment (`PasteArrival`): pasted cells take the accent tint (22%), hold 200 ms, fade 400 ms ease-out-quart; a new paste replaces the last. Copy, paste staging and Paste as New Rows are otherwise instant.
 - Reduced motion: the IDE has no reduced-motion setting, so Lattice reduces motion when a screen reader is active or in a remote desktop session: nothing moves, the tint shows at once and fades the same way. Feedback that carries meaning (opacity, color) is never removed.
 
 ## Banned in this project
@@ -90,7 +92,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: welcome as home (R7), https://claude.ai/artifact/SzpE9pCdFyDxAyewLuDbnK (chosen 04 Explorer home; concept code deleted after accept).
 - Concept artifacts: table sort (T1.2), https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc (chosen A Arrow in the header; concept code deleted after accept).
 - Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (chosen B Deletes wait for Commit with C's row gutter; concept code deleted after accept).
-- Concept artifacts: copy and paste (T1.4), https://claude.ai/artifact/MkX2QFzc2b9MSha4oP2vTq (chosen A Copy As menu with B's paste tint; study in `design/table-copy/` until accept).
+- Concept artifacts: copy and paste (T1.4), https://claude.ai/artifact/MkX2QFzc2b9MSha4oP2vTq (chosen A Copy As menu with B's paste tint; concept code deleted after accept).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
