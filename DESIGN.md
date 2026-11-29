@@ -50,6 +50,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 
 ## Tokens
 - Location in code: `src/main/java/com/segfault03/ideadb/ui/DatabaseUi.java` (action colors `POSITIVE_ACTION_COLOR`, `PRIMARY_ACTION_COLOR`, button metrics, rounded fills of 10 and 6 scaled px).
+- Table editor row states (`ui/GridCellRenderer`): modified (ocean), new (mint), invalid (rose with a 2 px border), marked for deletion (rose tint 0xFCE8E8/0x4A2B2D, ink 0x9B2C2C/0xF2B8B5, struck through, no side bar). Sort markers: platform `AllIcons.General.ArrowUp/ArrowDown` in a 26 px reserved trailing area of each header, level number in bold at -2 pt (`DatabaseTable.HeaderRenderer`). Row gutter (`ui/RowGutter`): header background, disabled-foreground numbers, selection colors for whole selected rows.
 - Environment tag colors: `DatabaseUi.environmentColor(Environment)`, light/dark pairs with at least 4.5:1 on the panel backgrounds (production 0xAD241D/0xF2B8B5, staging 0x855000/0xF0BE6E, development 0x2A56A3/0xB4CEFB, local 0x3D6829/0xB4D9A3).
 - Spacing in the explorer home: 4-based (4, 8, 12, 16, 24), inline in `EmptyConnectionPanel` and `ExplorerRecentSection`. Radii, elevation: no token file; values are inline in `DatabaseUi`.
 - Dark theme: `JBColor` light/dark pairs and `_dark` SVG variants. Dynamic color: not applicable.
@@ -84,10 +85,11 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 ## Concepts
 - Render pipeline: `design/<screen>/render.py` compiles the plugin and `<Screen>Concepts.java` and paints every frame in light and dark. Studies keep their tracked `renders/` gallery; new studies write the primer's concept viewer into a git-ignored output folder and publish it as an artifact.
 - Existing studies: `design/alter-table/`, `design/create-table/` (with `final/` native captures).
+- Concept frames painted with `printAll` show no table selection (JTable paints none while printing); a study that needs selection passes `isCellSelected` to the renderer itself.
 - New concept tasks: `design/<screen>/` per `design/README.md`; images may also go in `.temp/concepts/<task>/`. Publish each as a private concept-viewer artifact; delete local code and images after `accept`, the artifact stays.
 - Concept artifacts: welcome as home (R7), https://claude.ai/artifact/SzpE9pCdFyDxAyewLuDbnK (chosen 04 Explorer home; concept code deleted after accept).
-- Concept artifacts: table sort (T1.2), https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc (chosen A Arrow in the header; study `design/table-sort/`).
-- Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (chosen B Deletes wait for Commit with C's row gutter; study `design/table-bulk/`).
+- Concept artifacts: table sort (T1.2), https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc (chosen A Arrow in the header; concept code deleted after accept).
+- Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (chosen B Deletes wait for Commit with C's row gutter; concept code deleted after accept).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
