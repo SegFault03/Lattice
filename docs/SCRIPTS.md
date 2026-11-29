@@ -232,6 +232,12 @@ The root `gradlew` / `gradlew.bat` are the standard Gradle wrapper launchers. Pu
 | New `v*` tag reachable from `main` | Release functional/build checks | No | No | Yes |
 | Tag outside `main`, changed/deleted tag, other tag | No publication | No | No | No |
 
+Every CI job that runs Gradle first runs `python scripts/install-gradle-mirror.py`,
+which installs `scripts/gradle/central-mirror.init.gradle.kts` into the Gradle user
+home so dependencies resolve through Maven Central mirrors instead of
+`repo.maven.apache.org`, which rate-limits shared runners (HTTP 429). Run the same
+command locally when a network gets 429s; see [Cloud builds](CLOUD_BUILDS.md).
+
 [CI test groups](CI_TESTING.md) lists every suite and command. Branch names are
 case-sensitive. The release ancestry guard runs before every downstream release
 job. Manual release dispatch is disabled. Main PR UI artifacts are named by

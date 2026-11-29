@@ -10,47 +10,8 @@ cd "$repo_root"
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends x11-utils openbox
 
-# 2. Mirror init script, read by every Gradle build in the session.
-mkdir -p "$HOME/.gradle/init.d"
-cat > "$HOME/.gradle/init.d/mirror.gradle.kts" <<'EOF'
-val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
-val huaweiMirror = "https://repo.huaweicloud.com/repository/maven"
-val jetbrainsDeps = "https://cache-redirector.jetbrains.com/intellij-dependencies"
-val jetbrainsReleases = "https://cache-redirector.jetbrains.com/www.jetbrains.com/intellij-repository/releases"
-
-fun org.gradle.api.artifacts.dsl.RepositoryHandler.prependMirror() {
-    val deps = maven { name = "jetbrainsDepsMirror"; url = uri(jetbrainsDeps) }
-    remove(deps)
-    add(0, deps)
-    val releases = maven { name = "jetbrainsReleasesMirror"; url = uri(jetbrainsReleases) }
-    remove(releases)
-    add(0, releases)
-    val mirror = maven { name = "centralMirror"; url = uri(centralMirror) }
-    remove(mirror)
-    add(0, mirror)
-    val huawei = maven { name = "huaweiMirror"; url = uri(huaweiMirror) }
-    remove(huawei)
-    add(1, huawei)
-    // Dynamic versions query every repository for metadata, so one 429 from Central fails the build: drop Central.
-    removeAll { it is org.gradle.api.artifacts.repositories.MavenArtifactRepository && it.url.host in setOf("repo.maven.apache.org", "repo1.maven.org") }
-}
-
-beforeSettings {
-    pluginManagement.repositories.prependMirror()
-    pluginManagement.repositories.gradlePluginPortal()
-}
-
-beforeProject {
-    buildscript.repositories.prependMirror()
-    repositories.prependMirror()
-}
-
-// The build script declares Central after beforeProject has run, so drop it again once the project is evaluated.
-afterProject {
-    buildscript.repositories.removeAll { it is org.gradle.api.artifacts.repositories.MavenArtifactRepository && it.url.host in setOf("repo.maven.apache.org", "repo1.maven.org") }
-    repositories.removeAll { it is org.gradle.api.artifacts.repositories.MavenArtifactRepository && it.url.host in setOf("repo.maven.apache.org", "repo1.maven.org") }
-}
-EOF
+# 2. Mirror init script, read by every Gradle build in the session (shared with CI).
+python3 scripts/install-gradle-mirror.py
 
 # 3. UI fixture JDBC jars, fetched from the mirror (same paths as scripts/linux/review-intellij-ui.sh).
 mirror_base=https://maven-central.storage-download.googleapis.com/maven2

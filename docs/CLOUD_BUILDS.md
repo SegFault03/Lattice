@@ -17,7 +17,7 @@ This guide covers building and testing Lattice in Claude cloud sessions (ephemer
 
 ## Setup script
 
-The setup script lives at `scripts/linux/cloud-setup.sh`. It installs the X11 tools, writes the mirror init script, fetches the UI fixture jars, and warms the Gradle cache.
+The setup script lives at `scripts/linux/cloud-setup.sh`. It installs the X11 tools, installs the mirror init script, fetches the UI fixture jars, and warms the Gradle cache.
 
 In the environment's settings (cloud environment menu in the session title bar, then Edit, then the **Setup script** row), enter:
 
@@ -42,9 +42,7 @@ Once the environment is cached, a new session starts with the mirror init script
 
 Gradle does not fall back to another repository on 429, so the first failing repository ends the build.
 
-Fix: put a mirror ahead of `mavenCentral()` with a user-level init script. Keep it outside the repo.
-
-Create `~/.gradle/init.d/mirror.gradle.kts`:
+Fix: put a mirror ahead of `mavenCentral()` with a user-level init script. Run `python3 scripts/install-gradle-mirror.py`; it copies the tracked `scripts/gradle/central-mirror.init.gradle.kts` into `$GRADLE_USER_HOME/init.d` (default `~/.gradle/init.d`). CI runs the same installer. The script's code is:
 
 ```kotlin
 val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2"
@@ -91,7 +89,7 @@ Notes:
 - The resulting order is the Central mirror, the IntelliJ release repository, the JetBrains dependencies cache, then the build's own repositories. Each 404 moves Gradle on to the next one; only a 429 stops it, which is why Central must not come first.
 - The import type is `org.gradle.api.artifacts.dsl.RepositoryHandler`. The `repositories` package name fails to compile.
 - `pluginManagement` must keep `gradlePluginPortal()`, or the IntelliJ Platform plugin cannot be found.
-- The file is per-container. Recreate it each session, or add it to the environment setup script.
+- The installed copy is per-container. Run the installer each session, or let the environment setup script do it.
 
 If the build still returns 429 after the mirror is in place, wait several minutes and retry. Do not loop tightly; each attempt counts against the shared limit.
 

@@ -46,6 +46,12 @@ Use these conventions for every CI change:
   on failure with unique artifact names. Independent matrix cases must not hide
   one another's evidence; required failures or unexpected skips must fail the
   main PR gate.
+- Every job that sets up Gradle runs `python scripts/install-gradle-mirror.py`
+  right after `setup-gradle`. Maven Central answers shared GitHub runners with
+  HTTP 429, and Gradle does not fall back to another repository on 429; the
+  installed init script (`scripts/gradle/central-mirror.init.gradle.kts`)
+  resolves Central through mirrors. `test_ci_workflow.py` enforces the step.
+  The release workflow keeps Maven Central directly.
 - Keep workflow comments as short pointers or explanations of a specific guard.
   Keep the complete policy here so comments and guides do not diverge.
 
