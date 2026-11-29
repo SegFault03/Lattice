@@ -87,6 +87,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - New concept tasks: `design/<screen>/` per `design/README.md`; images may also go in `.temp/concepts/<task>/`. Publish each as a private concept-viewer artifact; delete local code and images after `accept`, the artifact stays.
 - Concept artifacts: welcome as home (R7), https://claude.ai/artifact/SzpE9pCdFyDxAyewLuDbnK (chosen 04 Explorer home; concept code deleted after accept).
 - Concept artifacts: table sort (T1.2), https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc (chosen A Arrow in the header; study `design/table-sort/`).
+- Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (study `design/table-bulk/`; awaiting the owner's pick).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
