@@ -36,6 +36,13 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
     public void refreshColumns() { grid.refreshColumns(); fireTableStructureChanged(); }
     public void addRow() { int row = grid.addRow(); fireTableRowsInserted(row, row); }
     public void removeRows(Collection<Integer> rows) { grid.removeRows(rows); fireTableDataChanged(); }
+    public void markDeleted(Collection<Integer> rows) { int before = grid.rowCount(); grid.markDeleted(rows); fireRowsChanged(before); }
+    public void revert(Collection<Integer> rows, Collection<Integer> columns) { int before = grid.rowCount(); grid.revert(rows, columns); fireRowsChanged(before); }
+
+    /** Keeps the selection (Revert Selected acts on it) unless rows went away. */
+    private void fireRowsChanged(int before) {
+        if (grid.rowCount() == before && before > 0) fireTableRowsUpdated(0, before - 1); else fireTableDataChanged();
+    }
     public void markCommitted() { grid.markCommitted(); fireTableDataChanged(); }
     public void revert() { grid.revert(); fireTableDataChanged(); }
 
@@ -49,7 +56,7 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
 
     @Override public boolean isCellEditable(int row, int column) {
         ColumnMetadata metadata = grid.columnMetadata(column);
-        return inBounds(row, column) && editingAllowed.getAsBoolean() && (metadata == null || !metadata.isGenerated())
+        return inBounds(row, column) && editingAllowed.getAsBoolean() && !grid.isDeleted(row) && (metadata == null || !metadata.isGenerated())
                 && !(getValueAt(row, column) instanceof TruncatedValue);
     }
 

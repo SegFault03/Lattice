@@ -1231,9 +1231,14 @@ class IntellijUiScreenshotTest {
             if (jdbcFixture != null && !cellDetailsOnly) {
                 dataGrid.clickCell(0, 1)
                 tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
-                val confirm = frame.x(DialogUiComponent::class.java) { byTitle("Delete rows") }.waitFound()
-                captureBusyState(jdbcFixture, tableEditor, "Deleting saved rows…", "table-deleting-rows.png", screenshotsDirectory) {
-                    confirm.pressButton("Delete rows")
+                // Delete marks the row; it stays visible until Commit, which confirms once.
+                waitUntil("row marked for deletion") { dataGrid.rowCount() == 1 && tableEditor.hasSubtext("1 row to delete") && commitButton.component.isEnabled() }
+                captureScreen(screenshotsDirectory.resolve("table-delete-marked.png"))
+                commitButton.click()
+                val confirm = frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound()
+                check(confirm.hasSubtext("Delete 1 row from")) { "The commit confirmation must name the deletion" }
+                captureBusyState(jdbcFixture, tableEditor, "Committing changes…", "table-deleting-rows.png", screenshotsDirectory) {
+                    confirm.pressButton("Delete 1 row")
                 }
                 waitUntil("saved row deleted and refreshed from the database") { dataGrid.rowCount() == 0 && tableEditor.hasSubtext("0 rows ·") }
                 captureScreen(screenshotsDirectory.resolve("table-deleted-empty.png"))
@@ -1327,6 +1332,28 @@ class IntellijUiScreenshotTest {
                 press(headerPoint("name", false).second, InputEvent.BUTTON3_DOWN_MASK)
                 frame.x { byVisibleText("Clear Sort") }.waitFound().click()
                 waitUntil("Clear Sort returns to key order") { !tableEditor.hasSubtext("Sorted by") && tableEditor.hasSubtext("rows ·") }
+
+                // Whole-row selection from the gutter, then a staged bulk delete that Revert undoes.
+                fun gutterPoint(row: Int) = withContext(OnDispatcher.EDT) {
+                    val header = cast(dataGrid.component, LiveTableEditor::class).getTableHeader()
+                    val location = header.getLocationOnScreen()
+                    Point(location.x - 14, location.y + header.getHeight() + row * 28 + 14)
+                }
+                press(gutterPoint(2), InputEvent.BUTTON1_DOWN_MASK)
+                Robot().also { robot ->
+                    robot.keyPress(java.awt.event.KeyEvent.VK_SHIFT)
+                    robot.mouseMove(gutterPoint(4).x, gutterPoint(4).y)
+                    robot.mousePress(InputEvent.BUTTON1_DOWN_MASK); robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                    robot.keyRelease(java.awt.event.KeyEvent.VK_SHIFT)
+                    robot.waitForIdle()
+                }
+                waitUntil("gutter selects three whole rows") { tableEditor.hasSubtext("3 rows selected") }
+                captureScreen(screenshotsDirectory.resolve("table-gutter-selection.png"))
+                tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+                waitUntil("three rows marked for deletion") { tableEditor.hasSubtext("3 rows to delete") && dataGrid.rowCount() == 12 }
+                captureScreen(screenshotsDirectory.resolve("table-bulk-delete-marked.png"))
+                tableEditor.x { byAccessibleName("Revert pending changes") }.waitFound().click()
+                waitUntil("Revert clears the deletion marks") { !tableEditor.hasSubtext("to delete") && tableEditor.hasSubtext("rows ·") }
 
                 dataGrid.clickCell(0, 3)
                 waitUntil("Amelia email details reopened") { details.hasSubtext("amelia.brooks@example.com") }
@@ -1827,10 +1854,14 @@ class IntellijUiScreenshotTest {
                 }
                 dataGrid.clickCell(0, 1)
                 tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
-                frame.x(DialogUiComponent::class.java) { byTitle("Delete rows") }.waitFound().also {
+                tableEditor.x { byAccessibleName("Commit pending changes to the database") }.waitFound().click()
+                frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound().also {
                     captureScreen(screenshotsDirectory.resolve("delete-rows-confirmation.png"))
                     it.pressButton("Cancel")
                 }
+                check(tableEditor.hasSubtext("1 row to delete")) { "Cancelling the commit must keep the row marked" }
+                tableEditor.x { byAccessibleName("Revert pending changes") }.waitFound().click()
+                waitUntil("deletion mark reverted") { !tableEditor.hasSubtext("to delete") }
                 frame.resize(narrowWidth, narrowHeight)
                 assertEditorControlsVisible(tableEditor, "minimum-width table")
                 frame.resize(normalWidth, normalHeight)
@@ -2045,7 +2076,7 @@ class IntellijUiScreenshotTest {
             // IDEA's optional plugin recommendation can cover the status bar.
             root.driver.ui.xx { byVisibleText("Don't suggest again") }.list()
                 .filter { it.component.isShowing() }.forEach { it.click() }
-            if (message in listOf("Committing changes…", "Loading table data…", "Counting saved rows…", "Deleting saved rows…", "Exporting persisted rows…", "Loading CREATE TABLE statement…")) {
+            if (message in listOf("Committing changes…", "Loading table data…", "Counting saved rows…", "Exporting persisted rows…", "Loading CREATE TABLE statement…")) {
                 for (name in listOf("Refresh table data", "Add a new row", "Delete selected rows", "Commit pending changes to the database", "Revert pending changes", "Apply filter and sort")) {
                     check(!root.x { byAccessibleName(name) }.waitFound().component.isEnabled()) { "$name must be disabled during $message" }
                 }
@@ -2747,7 +2778,8 @@ class IntellijUiScreenshotTest {
         waitUntil("grid insert forces reload including identity") { grid.rowCount() == 2 && editor.hasSubtext("2 rows ·") && "(Auto)" !in values() }
         grid.clickCell(1, 1)
         editor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
-        frame.x(DialogUiComponent::class.java) { byTitle("Delete rows") }.waitFound().pressButton("Delete rows")
+        commit.click()
+        frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound().pressButton("Delete 1 row")
         waitUntil("grid delete forces a server reload") { grid.rowCount() == 1 && editor.hasSubtext("1 row ·") }
 
         menu("Alter table…")

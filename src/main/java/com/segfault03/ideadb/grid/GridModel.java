@@ -27,8 +27,11 @@ public final class GridModel {
     /** A staged cell that does not convert to its column's type, by row and column index. */
     public record CellError(int row, int column, String message) {}
 
-    /** What a commit sends: new rows (DEFAULT cells left out) and saved-row updates keyed by their loaded primary key. */
-    public record CommitPlan(List<Map<String, Object>> inserts, List<DataService.RowUpdate> updates) {}
+    /**
+     * What a commit sends, in one transaction: new rows (DEFAULT cells left out), saved-row updates and deletes keyed
+     * by their loaded primary key. A row marked for deletion sends no update.
+     */
+    public record CommitPlan(List<Map<String, Object>> inserts, List<DataService.RowUpdate> updates, List<Map<String, Object>> deletes) {}
 
     private record Row(RowId id, List<CellValue> values) {}
 
@@ -91,9 +94,19 @@ public final class GridModel {
     public CellValue original(int row, int column) { return isNew(row) ? null : saved.get(row).values().get(column); }
 
     public boolean isModified(int row, int column) { return !isNew(row) && changes.edit(saved.get(row).id(), column) != null; }
-    public String error(int row, int column) { return changes.error(id(row), column); }
+    public boolean isDeleted(int row) { return !isNew(row) && changes.isDeleted(saved.get(row).id()); }
+    /** A row marked for deletion reports no error: its values are not sent. */
+    public String error(int row, int column) { return isDeleted(row) ? null : changes.error(id(row), column); }
     public boolean hasChanges() { return !changes.isEmpty(); }
-    public int changeCount() { return changes.size(); }
+    /** Staged cells on saved rows that are not marked for deletion. */
+    public int editCount() {
+        int count = 0;
+        for (var entry : changes.edits().entrySet()) if (!changes.isDeleted(entry.getKey())) count += entry.getValue().size();
+        return count;
+    }
+    public int insertCount() { return changes.inserts().size(); }
+    public int deleteCount() { return changes.deletes().size(); }
+    public int changeCount() { return editCount() + insertCount() + deleteCount(); }
     public ChangeSet changes() { return changes; }
 
     /** Errors in reading order: by row, then column. */
@@ -104,7 +117,7 @@ public final class GridModel {
         List<CellError> errors = new ArrayList<>();
         changes.errors().forEach((cell, message) -> {
             Integer row = index.get(cell.row());
-            if (row != null) errors.add(new CellError(row, cell.column(), message));
+            if (row != null && !changes.isDeleted(cell.row())) errors.add(new CellError(row, cell.column(), message));
         });
         errors.sort(Comparator.comparingInt(CellError::row).thenComparingInt(CellError::column));
         return List.copyOf(errors);
@@ -144,10 +157,40 @@ public final class GridModel {
         setChanges(next);
     }
 
+    /** Marks rows for deletion at the next commit; new rows are simply removed. */
+    public void markDeleted(Collection<Integer> rows) {
+        ChangeSet next = changes;
+        for (int row : rows.stream().distinct().toList()) next = isNew(row) ? next.withoutRow(id(row)) : next.withDelete(id(row));
+        setChanges(next);
+    }
+
+    /**
+     * Unstages the selection, as Revert Selected: rows lose their deletion mark, selected cells of saved rows go back to
+     * their loaded values, and a new row goes away when all its columns are selected (otherwise its cells reset).
+     */
+    public void revert(Collection<Integer> rows, Collection<Integer> columns) {
+        ChangeSet next = changes;
+        boolean wholeRows = columns.size() >= columns().size();
+        for (int row : rows.stream().distinct().toList()) {
+            RowId id = id(row);
+            if (isNew(row)) {
+                if (wholeRows) { next = next.withoutRow(id); continue; }
+                for (int column : columns) {
+                    CellValue initial = CellValue.of(RowDefaults.initialValue(columnMetadata(column)));
+                    next = next.withInsertValue(id, column, initial).withError(id, column, validate(columnMetadata(column), initial));
+                }
+                continue;
+            }
+            next = next.withoutDelete(id);
+            for (int column : columns) next = next.withoutEdit(id, column).withError(id, column, null);
+        }
+        setChanges(next);
+    }
+
     /** After a successful commit the committed values are the new baseline, even if the reload that follows fails. */
     public void markCommitted() {
         List<Row> committed = new ArrayList<>();
-        for (int row = 0; row < rowCount(); row++) committed.add(new Row(id(row), currentValues(row)));
+        for (int row = 0; row < rowCount(); row++) if (!isDeleted(row)) committed.add(new Row(id(row), currentValues(row)));
         saved = committed;
         setChanges(ChangeSet.EMPTY);
     }
@@ -192,17 +235,24 @@ public final class GridModel {
             }
             inserts.add(java.util.Collections.unmodifiableMap(insert));
         }
-        if (!changes.edits().isEmpty() && primaryKeys.isEmpty())
+        if (!changes.deletes().isEmpty() && primaryKeys.isEmpty())
+            throw new IllegalStateException("Cannot delete records: Table has no primary key defined.");
+        if (editCount() > 0 && primaryKeys.isEmpty())
             throw new IllegalStateException("Cannot update records: Table has no primary key defined.");
         List<DataService.RowUpdate> updates = new ArrayList<>();
+        List<Map<String, Object>> deletes = new ArrayList<>();
         for (Row row : saved) {
+            if (changes.isDeleted(row.id())) {
+                deletes.add(RowIdentity.originalKeys(columns, objects(row.values()), primaryKeys));
+                continue;
+            }
             Map<Integer, CellValue> cells = changes.edits().get(row.id());
             if (cells == null) continue;
             Map<String, Object> values = new LinkedHashMap<>();
             cells.forEach((column, value) -> values.put(columns.get(column), convert(tableColumn.apply(columns.get(column)), value)));
             updates.add(new DataService.RowUpdate(values, RowIdentity.originalKeys(columns, objects(row.values()), primaryKeys)));
         }
-        return new CommitPlan(List.copyOf(inserts), List.copyOf(updates));
+        return new CommitPlan(List.copyOf(inserts), List.copyOf(updates), List.copyOf(deletes));
     }
 
     /** True when two forms of a cell would store the same database value. */
@@ -232,7 +282,9 @@ public final class GridModel {
     public List<Object> currentRow(int row) { return objects(currentValues(row)); }
 
     public TableDraftState.Draft captureDraft() {
-        return TableDraftState.Draft.capture(columns, types, saved.stream().map(row -> objects(row.values())).toList(), currentRows());
+        TableDraftState.Draft draft = TableDraftState.Draft.capture(columns, types, saved.stream().map(row -> objects(row.values())).toList(), currentRows());
+        for (int row = 0; row < saved.size(); row++) if (isDeleted(row)) draft.deletedRows.add(row);
+        return draft;
     }
 
     public void restoreDraft(TableDraftState.Draft draft) {
@@ -246,6 +298,7 @@ public final class GridModel {
                 continue;
             }
             Row original = saved.get(row);
+            if (draft.deletedRows.contains(row)) next = next.withDelete(original.id());
             for (int column = 0; column < columns.size(); column++)
                 if (!sameValue(columnMetadata(column), original.values().get(column), restored.get(column)))
                     next = next.withEdit(original.id(), column, restored.get(column));

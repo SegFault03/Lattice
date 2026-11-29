@@ -96,6 +96,52 @@ class GridModelTest {
     }
 
     @Test
+    void deletesWaitForCommitAndSendNoUpdate() {
+        GridModel grid = loaded();
+        grid.edit(0, 2, new CellValue.Present("not a number"));
+        grid.edit(1, 1, new CellValue.Present("robert"));
+        int added = grid.addRow();
+        grid.markDeleted(List.of(0, added));
+        assertEquals(3, grid.rowCount(), "a new row goes at once");
+        assertTrue(grid.isDeleted(0));
+        assertEquals(List.of(), grid.errors(), "a row to delete reports no error");
+        assertEquals(1, grid.editCount());
+        assertEquals(1, grid.deleteCount());
+        GridModel.CommitPlan plan = grid.commitPlan(List.of("id"));
+        assertEquals(List.of(Map.of("id", 1)), plan.deletes());
+        assertEquals(List.of(Map.of("id", 2)), plan.updates().stream().map(DataService.RowUpdate::originalKeys).toList());
+        assertThrows(IllegalStateException.class, () -> grid.commitPlan(List.of()), "a DELETE needs a primary key");
+        grid.markCommitted();
+        assertEquals(2, grid.rowCount());
+        assertEquals(new CellValue.Present(2), grid.original(0, 0));
+    }
+
+    @Test
+    void revertSelectedUnmarksRowsAndUnstagesOnlySelectedCells() {
+        GridModel grid = loaded();
+        grid.edit(0, 1, new CellValue.Present("ada l"));
+        grid.edit(0, 3, new CellValue.Present("old"));
+        grid.markDeleted(List.of(0));
+        grid.revert(List.of(0), List.of(1));
+        assertFalse(grid.isDeleted(0));
+        assertFalse(grid.isModified(0, 1));
+        assertTrue(grid.isModified(0, 3), "cells outside the selection keep their edits");
+        int added = grid.addRow();
+        grid.revert(List.of(added), List.of(0, 1, 2, 3));
+        assertEquals(3, grid.rowCount(), "a new row with every column selected goes away");
+    }
+
+    @Test
+    void deletionMarksSurviveADraft() {
+        GridModel grid = loaded();
+        grid.markDeleted(List.of(2));
+        GridModel restored = loaded();
+        restored.restoreDraft(grid.captureDraft());
+        assertTrue(restored.isDeleted(2));
+        assertEquals(1, restored.changeCount());
+    }
+
+    @Test
     void committedValuesBecomeTheBaseline() {
         GridModel grid = loaded();
         grid.edit(0, 1, new CellValue.Present("ada l"));

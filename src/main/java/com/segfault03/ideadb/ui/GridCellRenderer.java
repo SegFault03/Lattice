@@ -45,6 +45,11 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
     private final JBColor newRowBorder = new JBColor(new Color(38, 155, 78), new Color(72, 190, 118));
     private final JBColor newRowSelBg = new JBColor(new Color(195, 235, 205), new Color(34, 92, 60));
 
+    // Marked for deletion: rose tint, struck through, until Commit
+    private final JBColor deletedBg = new JBColor(new Color(0xFCE8E8), new Color(0x4A2B2D));
+    private final JBColor deletedFg = new JBColor(new Color(0x9B2C2C), new Color(0xF2B8B5));
+    private final JBColor deletedSelBg = new JBColor(new Color(0xF6CFCF), new Color(0x5C3336));
+
     // Validation Error: Rose / Red highlight
     private final JBColor errorBg = new JBColor(new Color(255, 225, 225), new Color(90, 25, 30));
     private final JBColor errorFg = new JBColor(new Color(180, 20, 20), new Color(255, 130, 130));
@@ -82,7 +87,11 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
         };
         setHorizontalAlignment(numeric || value instanceof Number ? SwingConstants.RIGHT : SwingConstants.LEFT);
 
-        if (errorMsg != null) {
+        if (grid.isDeleted(modelRow)) {
+            c.setBackground(isSelected ? deletedSelBg : deletedBg);
+            c.setForeground(deletedFg);
+            setFont(table.getFont().deriveFont(java.util.Map.of(java.awt.font.TextAttribute.STRIKETHROUGH, java.awt.font.TextAttribute.STRIKETHROUGH_ON)));
+        } else if (errorMsg != null) {
             c.setBackground(isSelected ? errorSelBg : errorBg);
             c.setForeground(errorFg);
             setFont(table.getFont());

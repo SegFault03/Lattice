@@ -77,6 +77,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     private ErrorBanner banner;
     // A finished write the reload that follows it would otherwise overwrite in the footer.
     private String successNote;
+    /** The last load's summary, which the footer returns to after showing a selection count. */
+    private String loadSummary = "Ready";
+    private DatabaseUi.Tone loadTone = DatabaseUi.Tone.NORMAL;
     private JButton saveBtn;
     private JButton revertBtn;
     private JButton filterBtn;
@@ -229,31 +232,27 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         });
 
         delRowBtn = DatabaseUi.action("", AllIcons.General.Remove, "Delete selected rows");
-        delRowBtn.setToolTipText("Delete selected rows immediately after confirmation");
+        delRowBtn.setToolTipText("Mark the selected rows for deletion; Commit applies it");
         delRowBtn.addActionListener(e -> deleteSelectedRows());
         JMenuItem nullBtn=new JMenuItem("Set to NULL");
-        nullBtn.setToolTipText("Set the selected column to SQL NULL for selected rows");
+        nullBtn.setToolTipText("Set every selected cell that allows it to SQL NULL");
         nullBtn.addActionListener(event -> {
             if(isBusy() || disposed || !finishCellEditing()) return;
-            int selectedColumn=dataTable.getSelectedColumn(); if(selectedColumn<0) return;
-            int column=dataTable.convertColumnIndexToModel(selectedColumn);
-            for(int selected:dataTable.getSelectedRows()) {
-                int row=dataTable.convertRowIndexToModel(selected);
-                if(tableModel.isCellEditable(row,column)) tableModel.setValueAt(null,row,column);
-            }
+            for(int[] cell:selectedCells()) if(canSetNull(cell[0],cell[1])) tableModel.setValueAt(null,cell[0],cell[1]);
         });
         JMenuItem defaultBtn=new JMenuItem("Use database default");
-        defaultBtn.setToolTipText("Use the database default for a selected new-row cell");
+        defaultBtn.setToolTipText("Use the database default for every selected cell whose column has one");
         defaultBtn.addActionListener(event -> {
             if(isBusy() || disposed || !finishCellEditing()) return;
-            int selectedColumn=dataTable.getSelectedColumn(); if(selectedColumn<0) return;
-            int column=dataTable.convertColumnIndexToModel(selectedColumn);
-            ColumnMetadata metadata=tableModel.grid().columnMetadata(column);
-            if(metadata==null || metadata.getDefaultValue()==null && !metadata.isAutoIncrement()) return;
-            for(int selected:dataTable.getSelectedRows()) {
-                int row=dataTable.convertRowIndexToModel(selected);
-                if(tableModel.grid().isNew(row) && tableModel.isCellEditable(row,column)) tableModel.setValueAt(RowDefaults.initialValue(metadata),row,column);
-            }
+            for(int[] cell:selectedCells()) if(canUseDefault(cell[0],cell[1])) tableModel.setValueAt(RowDefaults.Value.USE_DEFAULT,cell[0],cell[1]);
+        });
+        JMenuItem revertSelectedItem=new JMenuItem("Revert Selected", AllIcons.Actions.Rollback);
+        revertSelectedItem.setToolTipText("Undo the staged changes and deletion marks of the selection");
+        revertSelectedItem.addActionListener(event -> {
+            if(isBusy() || disposed || !finishCellEditing()) return;
+            List<int[]> cells=selectedCells();
+            tableModel.revert(cells.stream().map(cell -> cell[0]).distinct().toList(), cells.stream().map(cell -> cell[1]).distinct().toList());
+            updatePendingChangesState();
         });
         saveBtn = DatabaseUi.action("Commit", AllIcons.Actions.Checked, "Commit pending changes to the database");
         saveBtn.setBorder(JBUI.Borders.empty(4, 7));
@@ -322,8 +321,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         dataTable = new DatabaseTable(tableModel);
         dataTable.putClientProperty("lattice.showColumnIcons", Boolean.TRUE);
         dataTable.setCellSelectionEnabled(true);
-        dataTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        dataTable.getColumnModel().getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        dataTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        dataTable.getColumnModel().getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         dataTable.setDefaultRenderer(Object.class, new GridCellRenderer(tableModel, new GridCellRenderer.Inspection() {
             @Override public boolean headerSelected() { return dataTable.getSelectedHeaderColumn() >= 0; }
             @Override public boolean cellInspected() { return inspectorVisible && cellDetails != null && !cellDetails.isColumnMode(); }
@@ -343,13 +342,14 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         JMenuItem inspectItem = new JMenuItem("Inspect", AllIcons.Actions.Preview);
         inspectItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK));
         inspectItem.addActionListener(event -> { if (!inspectorVisible) toggleInspector(); });
-        JMenuItem deleteItem = new JMenuItem("Delete row\u2026", AllIcons.General.Remove);
+        JMenuItem deleteItem = new JMenuItem("Delete Rows", AllIcons.General.Remove);
         deleteItem.addActionListener(event -> deleteSelectedRows());
         cellMenu.add(copyItem);
         cellMenu.add(inspectItem);
         cellMenu.addSeparator();
         cellMenu.add(nullBtn);
         cellMenu.add(defaultBtn);
+        cellMenu.add(revertSelectedItem);
         cellMenu.addSeparator();
         cellMenu.add(deleteItem);
         dataTable.setComponentPopupMenu(cellMenu);
@@ -359,8 +359,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 int row = dataTable.rowAtPoint(event.getPoint());
                 int column = dataTable.columnAtPoint(event.getPoint());
                 if (row >= 0 && column >= 0) {
-                    if (!dataTable.isRowSelected(row)) dataTable.setRowSelectionInterval(row, row);
-                    dataTable.setColumnSelectionInterval(column, column);
+                    // A right-click inside the selection acts on all of it.
+                    if (!dataTable.isCellSelected(row, column)) dataTable.changeSelection(row, column, false, false);
                 } else {
                     dataTable.clearSelection();
                 }
@@ -375,28 +375,31 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 Point pointer = dataTable.getMousePosition();
                 if (pointer != null && finishCellEditing()) {
                     int clickedRow = dataTable.rowAtPoint(pointer), clickedColumn = dataTable.columnAtPoint(pointer);
-                    if (clickedRow >= 0 && clickedColumn >= 0) {
-                        if (!dataTable.isRowSelected(clickedRow)) dataTable.setRowSelectionInterval(clickedRow, clickedRow);
-                        dataTable.setColumnSelectionInterval(clickedColumn, clickedColumn);
-                    }
+                    if (clickedRow >= 0 && clickedColumn >= 0 && !dataTable.isCellSelected(clickedRow, clickedColumn))
+                        dataTable.changeSelection(clickedRow, clickedColumn, false, false);
                 }
                 int row = dataTable.getSelectedRow();
                 int col = dataTable.getSelectedColumn();
                 boolean editable = row >= 0 && col >= 0 && !isBusy() && !disposed;
-                int modelRow = row < 0 ? -1 : dataTable.convertRowIndexToModel(row);
-                int modelCol = col < 0 ? -1 : dataTable.convertColumnIndexToModel(col);
-                ColumnMetadata column = col < 0 ? null : tableModel.grid().columnMetadata(modelCol);
-                nullBtn.setEnabled(editable && tableModel.isCellEditable(modelRow, modelCol) && column != null && column.isNullable());
+                List<int[]> cells = selectedCells();
+                nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
                 copyItem.setEnabled(row >= 0 && col >= 0);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(editable && delRowBtn.isEnabled());
-                defaultBtn.setEnabled(editable && tableModel.grid().isNew(modelRow) && tableModel.isCellEditable(modelRow, modelCol)
-                        && column != null && (column.getDefaultValue() != null || column.isAutoIncrement()));
+                defaultBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canUseDefault(cell[0], cell[1])));
+                revertSelectedItem.setEnabled(editable && cells.stream().anyMatch(cell -> tableModel.grid().isNew(cell[0])
+                        || tableModel.grid().isDeleted(cell[0]) || tableModel.grid().isModified(cell[0], cell[1])));
+                deleteItem.setText(dataTable.getSelectedRowCount() > 1 ? "Delete Rows" : "Delete Row");
             }
             @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) {}
             @Override public void popupMenuCanceled(javax.swing.event.PopupMenuEvent event) {}
         });
         dataScroll = dataTable.createScrollPane();
+        dataScroll.setRowHeaderView(new RowGutter(dataTable, tableModel, () -> (currentPage - 1) * pageSize));
+        dataScroll.getRowHeader().setBackground(dataTable.getTableHeader().getBackground());
+        JPanel gutterCorner = new JPanel();
+        gutterCorner.setBackground(dataTable.getTableHeader().getBackground());
+        dataScroll.setCorner(ScrollPaneConstants.UPPER_LEFT_CORNER, gutterCorner);
         cellDetails = new CellDetailsPanel(new CellDetailsPanel.Actions() {
             @Override public void apply(CellDetailsPanel.Cell cell, String text) { changeInspectedCell(cell, text); }
             @Override public void setNull(CellDetailsPanel.Cell cell) { changeInspectedCell(cell, null); }
@@ -537,6 +540,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         tableWorkspace.add(footer, BorderLayout.SOUTH);
         dataTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
+                showSelectionCount();
                 updateValidationDetails(tableModel.grid().errors());
                 updateContextActions();
                 if (dataTable.getSelectedRow() >= 0) dataTable.setSelectedHeaderColumn(-1);
@@ -617,7 +621,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         boolean newRow = tableModel.grid().isNew(row);
         boolean editable = tableModel.isCellEditable(row, col)
                 && (newRow || !tableMetadata.getPrimaryKeyColumnNames().isEmpty());
-        String hint = tableMetadata.isView() ? "Views are read-only"
+        String hint = tableModel.grid().isDeleted(row) ? "Marked for deletion · Revert Selected keeps the row"
+                : tableMetadata.isView() ? "Views are read-only"
                 : tableModel.getValueAt(row, col) instanceof TruncatedValue ? "Value is too large to edit here"
                 : column != null && column.isGenerated() ? "Generated columns are read-only"
                 : isBusy() ? "Wait for the current table operation to finish"
@@ -934,6 +939,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                             + (sorted.isEmpty() ? "" : " · Sorted by " + String.join(", ", sorted.stream().map(SortOrder.Key::column).toList()))
                             + (unstablePages ? " · No primary key: set ORDER BY for stable pages" : ""),
                             unstablePages ? DatabaseUi.Tone.WARNING : successNote != null ? DatabaseUi.Tone.SUCCESS : DatabaseUi.Tone.NORMAL);
+                    loadSummary = statusLabel.getText();
+                    loadTone = unstablePages ? DatabaseUi.Tone.WARNING : DatabaseUi.Tone.NORMAL;
                     successNote = null;
                 });
             } catch (Exception ex) {
@@ -1031,8 +1038,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             }
             if (hasPending) {
                 saveBtn.setText("Commit");
-                int count = tableModel.grid().changeCount();
-                DatabaseUi.status(statusLabel, count + (count == 1 ? " pending change" : " pending changes") + " · Commit to save", DatabaseUi.Tone.WARNING);
+                GridModel grid = tableModel.grid();
+                int count = grid.editCount() + grid.insertCount();
+                String deletes = grid.deleteCount() == 0 ? "" : grid.deleteCount() + (grid.deleteCount() == 1 ? " row to delete" : " rows to delete");
+                String pending = count == 0 ? "" : count + (count == 1 ? " pending change" : " pending changes");
+                DatabaseUi.status(statusLabel, pending + (!pending.isEmpty() && !deletes.isEmpty() ? ", " : "") + deletes + " · Commit to save", DatabaseUi.Tone.WARNING);
             } else {
                 saveBtn.setText("Commit");
             }
@@ -1152,65 +1162,76 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         });
     }
 
+    /** With two or more rows selected the footer counts them; pending changes and running work keep their message. */
+    private void showSelectionCount() {
+        if (isBusy() || tableModel.grid().hasChanges()) return;
+        int rows = dataTable.getSelectedRowCount();
+        if (rows > 1) DatabaseUi.status(statusLabel, rows + " rows selected", DatabaseUi.Tone.NORMAL);
+        else if (statusLabel.getText().endsWith(" rows selected")) DatabaseUi.status(statusLabel, loadSummary, loadTone);
+    }
+
+    /** Marks the selected rows for deletion (new rows go at once); Commit deletes them with the other changes. */
     private void deleteSelectedRows() {
         if (isBusy() || !finishCellEditing()) return;
-        int[] rows = dataTable.getSelectedRows();
-        if (rows.length == 0) return;
-        List<String> pkNames = tableMetadata.getPrimaryKeyColumnNames();
-        List<Integer> modelRows = new ArrayList<>();
-        List<Map<String, Object>> keys = new ArrayList<>();
+        List<Integer> rows = Arrays.stream(dataTable.getSelectedRows()).map(dataTable::convertRowIndexToModel).boxed().toList();
+        if (rows.isEmpty()) return;
+        List<String> keys = tableMetadata.getPrimaryKeyColumnNames();
         try {
-            for (int viewRow : rows) {
-                int row = dataTable.convertRowIndexToModel(viewRow);
-                modelRows.add(row);
-                if (!tableModel.grid().isNew(row)) keys.add(tableModel.grid().originalKeys(row, pkNames));
-            }
+            for (int row : rows) if (!tableModel.grid().isNew(row)) tableModel.grid().originalKeys(row, keys);
         } catch (IllegalStateException e) {
             banner.warning(BANNER_DELETE, "Cannot delete", e.getMessage(), Map.of()); return;
         }
-        if (keys.isEmpty()) {
-            tableModel.removeRows(modelRows);
-            updatePendingChangesState();
-            return;
-        }
+        banner.clear(BANNER_DELETE);
+        tableModel.markDeleted(rows);
+        updatePendingChangesState();
+    }
 
-        if (!DatabaseUi.confirmDestructive(project, "Delete rows",
-                "Delete " + (keys.size() == 1 ? "1 saved row" : keys.size() + " saved rows") + " from '" + tableMetadata.getName() + "'?\nThis applies immediately and cannot be reverted in this editor.",
-                "Delete rows")) return;
+    /** The selected cells, as model coordinates. */
+    private List<int[]> selectedCells() {
+        List<int[]> cells = new ArrayList<>();
+        for (int row : dataTable.getSelectedRows())
+            for (int column : dataTable.getSelectedColumns())
+                if (dataTable.isCellSelected(row, column))
+                    cells.add(new int[]{dataTable.convertRowIndexToModel(row), dataTable.convertColumnIndexToModel(column)});
+        return cells;
+    }
 
-        TableDraftState draftStore = project == null ? null : TableDraftState.getInstance(project);
-        TableDraftState.Draft remainingDraft = tableModel.grid().captureDraft().withoutRows(modelRows);
-        setMutationRunning(true);
-        DatabaseUi.status(statusLabel, "Deleting saved rows…", DatabaseUi.Tone.BUSY);
-        tasks.submitMutation(() -> {
-            try {
-                DataService.getInstance().withMutationConnection(DatabaseConnectionManager.getInstance().openConnection(config), conn -> {
-                    DataService.getInstance().deleteRows(conn, config, databaseName, tableMetadata.getName(), keys);
-                    return null;
-                });
-                SwingUtilities.invokeLater(() -> {
-                    if (draftStore != null) {
-                        if (remainingDraft.hasChanges()) draftStore.put(draftKey(), remainingDraft);
-                        else draftStore.remove(draftKey());
-                    }
-                    notifyTableChanged();
-                    if (disposed) return;
-                    tableModel.removeRows(modelRows);
-                    setMutationRunning(false);
-                    banner.clear(BANNER_DELETE);
-                    DatabaseUi.status(statusLabel, "Deleted " + keys.size() + (keys.size() == 1 ? " saved row" : " saved rows"), DatabaseUi.Tone.SUCCESS);
-                    scheduleRefresh();
-                });
-            } catch (Exception ex) {
-                SwingUtilities.invokeLater(() -> {
-                    if (disposed) return;
-                    setMutationRunning(false);
-                    DatabaseUi.status(statusLabel, "Delete failed · Check database before retrying", DatabaseUi.Tone.ERROR);
-                    // No Retry: after a lost connection the delete may have applied, so the recovery is to look first.
-                    banner.error(BANNER_DELETE, "Delete failed", ex.getMessage(), Map.of("Refresh", this::loadData));
-                });
-            }
-        });
+    private boolean canSetNull(int row, int column) {
+        ColumnMetadata metadata = tableModel.grid().columnMetadata(column);
+        return tableModel.isCellEditable(row, column) && metadata != null && metadata.isNullable();
+    }
+
+    /** New rows take any default (including auto-increment); saved rows only a declared default, never a generated key. */
+    private boolean canUseDefault(int row, int column) {
+        ColumnMetadata metadata = tableModel.grid().columnMetadata(column);
+        if (!tableModel.isCellEditable(row, column) || metadata == null) return false;
+        return tableModel.grid().isNew(row) ? metadata.getDefaultValue() != null || metadata.isAutoIncrement()
+                : metadata.getDefaultValue() != null && !metadata.isAutoIncrement();
+    }
+
+    /** "2 edits, 1 new row": the pending changes other than deletes, as the commit confirmation names them. */
+    private String editsAndInserts() {
+        GridModel grid = tableModel.grid();
+        List<String> parts = new ArrayList<>();
+        if (grid.editCount() > 0) parts.add(grid.editCount() + (grid.editCount() == 1 ? " edit" : " edits"));
+        if (grid.insertCount() > 0) parts.add(grid.insertCount() + (grid.insertCount() == 1 ? " new row" : " new rows"));
+        return String.join(", ", parts);
+    }
+
+    /** One confirmation before a commit that deletes, naming the rows by their loaded keys. */
+    private boolean confirmDeletes(GridModel.CommitPlan plan) {
+        if (plan.deletes().isEmpty()) return true;
+        int deletes = plan.deletes().size();
+        String rows = deletes == 1 ? "1 row" : deletes + " rows";
+        String others = editsAndInserts();
+        String question = others.isEmpty() ? "Delete " + rows + " from '" + tableMetadata.getName() + "'?"
+                : "Commit " + others + " and delete " + rows + " in '" + tableMetadata.getName() + "'?";
+        List<String> keys = plan.deletes().stream().limit(5).map(key -> key.size() == 1 ? String.valueOf(key.values().iterator().next())
+                : key.entrySet().stream().map(entry -> entry.getKey() + " = " + entry.getValue()).collect(java.util.stream.Collectors.joining(", ", "(", ")"))).toList();
+        String keyName = plan.deletes().getFirst().size() == 1 ? plan.deletes().getFirst().keySet().iterator().next() + " " : "";
+        String listed = "Deleted rows: " + keyName + String.join(", ", keys) + (deletes > keys.size() ? " and " + (deletes - keys.size()) + " more" : "") + ".";
+        return DatabaseUi.confirmDestructive(project, "Commit changes", question + "\n" + listed + "\nDeleted rows cannot be restored in this editor after Commit.",
+                others.isEmpty() ? "Delete " + rows : "Commit");
     }
 
     private void commitChanges() {
@@ -1225,15 +1246,17 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         } catch (Exception e) {
             banner.warning(BANNER_COMMIT, "Cannot commit", e.getMessage(), Map.of()); return;
         }
+        if (!confirmDeletes(plan)) return;
         List<Map<String, Object>> inserts = plan.inserts();
         List<DataService.RowUpdate> updates = plan.updates();
+        List<Map<String, Object>> deletes = plan.deletes();
         TableDraftState draftStore = project == null ? null : TableDraftState.getInstance(project);
         setMutationRunning(true);
         DatabaseUi.status(statusLabel, "Committing changes…", DatabaseUi.Tone.BUSY);
         tasks.submitMutation(() -> {
             try {
                 DataService.getInstance().withMutationConnection(DatabaseConnectionManager.getInstance().openConnection(config), conn -> {
-                    DataService.getInstance().commitChanges(conn, config, databaseName, tableMetadata.getName(), inserts, updates);
+                    DataService.getInstance().commitChanges(conn, config, databaseName, tableMetadata.getName(), inserts, updates, deletes);
                     return null;
                 });
                 SwingUtilities.invokeLater(() -> {
@@ -1244,7 +1267,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                     tableModel.markCommitted();
                     setMutationRunning(false);
                     banner.clear(BANNER_COMMIT);
-                    successNote = "Changes committed";
+                    successNote = deletes.isEmpty() ? "Changes committed"
+                            : "Changes committed · " + (deletes.size() == 1 ? "1 row deleted" : deletes.size() + " rows deleted");
                     DatabaseUi.status(statusLabel, successNote, DatabaseUi.Tone.SUCCESS);
                 });
             } catch (Exception ex) {
