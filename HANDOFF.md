@@ -51,10 +51,9 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - `DatabaseEditorManager` draft conflict: WARNING balloon in the new "Lattice tables" notification group.
   - UI tests wait for the banners instead of pressing OK ("Connection Failed", "Create table failed", "Database Operation Failed"); `mysql-connection-failure-inline.png` is no longer captured.
   - Verified: `./gradlew test`, `platformTest` `DryRunActionsFixtureTest` (15), `javaPlatformTest` `SqlCardToolbarStateJavaFixtureTest` (11). Real-IDE `createTableOnly` and `alterTableOnly` (with `-Plattice.ui.review=true`, which both need) passed; `create-composer-error.png` and `alter-inspector-error.png` checked. The full review run (MySQL driver download and connection failure) passed with `LATTICE_UI_MAVEN_CENTRAL` set to the Google mirror (`docs/CLOUD_BUILDS.md`).
-  - Fixed after the first renders: the alter footer keeps its consequence line through the refreshed preview (`AlterTablePanel.holdStatus`, asserted in the alter scenario); banner reasons drop HSQLDB's " in statement [" echo (`ErrorBanner.reason`, unit-tested); the connection banner uses `getErrorMessage()` (the summary repeated "Connection failed").
+  - R3 is complete: the final alter scenario (with the footer assertion) and full review run passed. Fixed after the first renders: the alter footer keeps its consequence line through the refreshed preview (`AlterTablePanel.holdStatus`, asserted in the alter scenario); banner reasons drop HSQLDB's " in statement [" echo (`ErrorBanner.reason`, unit-tested); the connection banner uses `getErrorMessage()` (the summary repeated "Connection failed").
 
 ## Next
-- Confirm the last rerun (alter scenario with the footer assertion, full review with the single "Connection failed") passed; then R3 is done.
 - Then milestone 0.3 data editor, starting with the T1.1 grid model spike (`ROADMAP.md`).
 
 ## Known gaps and findings
