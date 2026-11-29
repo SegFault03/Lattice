@@ -74,15 +74,20 @@ public final class TableCopyConcepts {
                     frame("0", "00-baseline-menu", t);
                     if (dark) {
                         for (String name : List.of("a-01-menu", "b-01-chooser", "c-01-copy")) frame(name.substring(0, 1), name, t);
+                        built("f-01-menu", t);
+                        built("f-04-paste-settled", t);
                         return;
                     }
                     for (String name : List.of("a-01-menu", "a-02-paste", "a-03-new-rows",
                             "b-01-chooser", "b-02-copied", "b-03-paste", "b-04-paste-0ms", "b-05-paste-400ms",
                             "c-01-copy", "c-02-copy-update", "c-03-paste-preview", "c-04-pasted"))
                         frame(name.substring(0, 1), name, t);
+                    for (String name : List.of("f-01-menu", "f-02-paste-0ms", "f-03-paste-400ms", "f-04-paste-settled", "f-05-new-rows"))
+                        built(name, t);
                     doubleFonts();
                     fontTwo = true;
                     for (String name : List.of("a-01-menu", "b-01-chooser", "c-01-copy")) frame(name.substring(0, 1), name + "-font2", t);
+                    built("f-01-menu-font2", t);
                 } catch (Exception failure) { throw new RuntimeException(failure); }
             });
             System.exit(0);
@@ -189,6 +194,60 @@ public final class TableCopyConcepts {
             case "c-02-copy-update" -> overlays.add(at(copyPopup("SQL UPDATE", update()), Anchor.BELOW_COPY, 0, 0));
             case "c-03-paste-preview" -> overlays.add(at(pastePopup(), Anchor.ABOVE_PASTE, 0, 0));
             default -> { }
+        }
+        render(panel, table, select, overlays, name + "-" + theme);
+    }
+
+    /**
+     * The production build (concept A with B's paste tint): the real cell menu and the real paste and tint, driven
+     * without a clipboard. The tint runs on a fixed clock so each frame is one moment of the fade.
+     */
+    private static void built(String name, String theme) throws Exception {
+        TableDataEditorPanel panel = (TableDataEditorPanel) invokeStatic(Class.forName("UiPreview"), "table", false);
+        GridTableModel model = (GridTableModel) field(panel, "tableModel");
+        JTable table = (JTable) field(panel, "dataTable");
+        if (fontTwo) table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + JBUI.scale(8));
+        JLabel status = (JLabel) field(panel, "statusLabel");
+        ((JComponent) table).putClientProperty(com.intellij.ui.render.RenderingUtil.ALWAYS_PAINT_SELECTION_AS_FOCUSED, true);
+        table.setSelectionBackground(JBUI.CurrentTheme.Table.Selection.background(true));
+        table.setSelectionForeground(JBUI.CurrentTheme.Table.Selection.foreground(true));
+        Object actions = field(panel, "clipboard");
+        long[] now = {0};
+        Class<?> arrivalType = Class.forName("com.segfault03.ideadb.ui.PasteArrival");
+        java.lang.reflect.Constructor<?> make = arrivalType.getDeclaredConstructor(JTable.class, java.util.function.LongSupplier.class);
+        make.setAccessible(true);
+        Object arrival = make.newInstance(table, (java.util.function.LongSupplier) () -> now[0]);
+        Field held = actions.getClass().getDeclaredField("arrival"); held.setAccessible(true); held.set(actions, arrival);
+        Method start = arrivalType.getDeclaredMethod("start", List.class); start.setAccessible(true);
+        TableCellRenderer production = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (t, value, selected, focus, row, column) ->
+                production.getTableCellRendererComponent(t, value, t.isCellSelected(row, column), focus, row, column));
+        List<List<String>> clipboard = java.util.Arrays.stream(CLIPBOARD).map(List::of).toList();
+        Runnable select;
+        List<Overlay> overlays = new ArrayList<>();
+        String step = name.replace("-font2", "");
+        if (step.equals("f-01-menu")) {
+            select = () -> { multi(table); table.setRowSelectionInterval(COPY_FIRST, COPY_LAST); table.setColumnSelectionInterval(0, 2); };
+            select.run();
+            Method update = actions.getClass().getDeclaredMethod("updateMenu"); update.setAccessible(true); update.invoke(actions);
+            JPopupMenu menu = table.getComponentPopupMenu();
+            JMenu copyAs = (JMenu) field(actions, "copyAsMenu");
+            copyAs.setArmed(true);
+            overlays.add(at(menu, Anchor.POINTER, 0, 0));
+            overlays.add(at(copyAs.getPopupMenu(), Anchor.SUBMENU, menu.getPreferredSize().width - 4, itemY(menu, 1)));
+            DatabaseUi.status(status, "3 rows × 3 columns selected", DatabaseUi.Tone.NORMAL);
+        } else if (step.equals("f-05-new-rows")) {
+            GridTableModel.PasteResult result = model.pasteAsNewRows(List.of(clipboard.get(3), List.of("jonah.f@example.org", "active", "0.00")), new int[]{EMAIL, EMAIL + 1, EMAIL + 2});
+            start.invoke(arrival, result.cells());
+            now[0] = 700_000_000L;
+            select = () -> { table.clearSelection(); table.scrollRectToVisible(table.getCellRect(table.getRowCount() - 1, 0, true)); };
+        } else {
+            GridTableModel.PasteResult result = model.paste(clipboard, new int[]{PASTE_ROW, PASTE_ROW + 1, PASTE_ROW + 2}, new int[]{EMAIL, EMAIL + 1, EMAIL + 2}, List.of());
+            start.invoke(arrival, result.cells());
+            now[0] = step.endsWith("0ms") && !step.endsWith("400ms") ? 0 : step.endsWith("400ms") ? 400_000_000L : 700_000_000L;
+            Method summary = actions.getClass().getDeclaredMethod("summary", GridTableModel.PasteResult.class); summary.setAccessible(true);
+            if (model.grid().errors().isEmpty()) DatabaseUi.status(status, (String) summary.invoke(null, result), DatabaseUi.Tone.WARNING);
+            select = () -> { table.changeSelection(PASTE_ROW, EMAIL, false, false); table.scrollRectToVisible(table.getCellRect(table.getRowCount() - 1, 0, true)); };
         }
         render(panel, table, select, overlays, name + "-" + theme);
     }

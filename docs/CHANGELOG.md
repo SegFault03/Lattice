@@ -10,7 +10,8 @@ Patch notes are selected by the exact release version, including prerelease suff
 - SQL NULL and DEFAULT keep their italic marker in selected, modified and new rows, so they never read as the text `NULL`.
 - CSV export writes NULL as an empty field and an empty string as `""`.
 - A script run that stops at an error can resume at the failed statement.
-- The cell context menu adds Copy value, Inspect and Delete row.
+- The cell context menu adds Inspect and Delete row.
+- Copy selected cells as TSV (Ctrl+C) or, from **Copy As**, CSV, Markdown, JSON, SQL INSERT or SQL UPDATE. **Paste** (Ctrl+V) fills cells from the selected one and **Paste as New Rows** (Ctrl+Shift+V in the grid) adds rows; pasted values stay staged until Commit, and the footer counts anything skipped.
 - Errors in Lattice offer **Report to Lattice on GitHub**, which opens a prefilled issue to review before submitting.
 
 ### Responsiveness and accessibility

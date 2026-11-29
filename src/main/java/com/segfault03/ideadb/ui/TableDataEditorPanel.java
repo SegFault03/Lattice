@@ -50,7 +50,7 @@ import java.sql.Connection;
 import java.util.*;
 import java.util.List;
 
-public class TableDataEditorPanel extends JPanel implements AutoCloseable {
+public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.intellij.openapi.actionSystem.UiDataProvider {
     private final com.segfault03.ideadb.service.DatabaseTaskScope tasks=com.segfault03.ideadb.service.DatabaseTaskService.getInstance().newScope();
     private final Project project;
     private final ConnectionConfig config;
@@ -73,7 +73,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
     private JBLabel statusLabel;
     // Banner subjects: a later success of the same operation clears its banner.
     private static final String BANNER_LOAD = "load", BANNER_COMMIT = "commit", BANNER_DELETE = "delete",
-            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export";
+            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export", BANNER_CLIPBOARD = "clipboard";
     private ErrorBanner banner;
     // A finished write the reload that follows it would otherwise overwrite in the footer.
     private String successNote;
@@ -89,6 +89,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
 
     private DatabaseTable dataTable;
     private GridTableModel tableModel;
+    private GridClipboardActions clipboard;
+    private final com.intellij.openapi.Disposable clipboardShortcuts = com.intellij.openapi.util.Disposer.newDisposable("Lattice table clipboard");
     private WrappingLabel validationDetails;
     private CellDetailsPanel cellDetails;
     private JLayeredPane gridOverlay;
@@ -330,21 +332,33 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
             @Override public int column() { return cellDetails.inspectedColumn(); }
         }));
         JPopupMenu cellMenu = DatabaseUi.popupMenu();
-        JMenuItem copyItem = new JMenuItem("Copy value", AllIcons.Actions.Copy);
-        copyItem.setToolTipText("Copy the cell's raw value; SQL NULL copies as NULL");
-        copyItem.addActionListener(event -> {
-            int row = dataTable.getSelectedRow(), col = dataTable.getSelectedColumn();
-            if (row < 0 || col < 0) return;
-            Object value = tableModel.getValueAt(dataTable.convertRowIndexToModel(row), dataTable.convertColumnIndexToModel(col));
-            com.intellij.openapi.ide.CopyPasteManager.getInstance().setContents(
-                    new java.awt.datatransfer.StringSelection(CellValuePresentation.raw(value)));
+        clipboard = new GridClipboardActions(dataTable, tableModel, new GridClipboardActions.Host() {
+            @Override public boolean editable() { return !isBusy() && !disposed && !tableUnavailable && !tableMetadata.isView(); }
+            @Override public boolean finishEditing() { return finishCellEditing(); }
+            @Override public com.segfault03.ideadb.grid.GridClipboard.Sql sql() {
+                return new com.segfault03.ideadb.grid.GridClipboard.Sql() {
+                    @Override public String table() { return DdlService.formatTable(config, databaseName, tableMetadata.getName()); }
+                    @Override public String identifier(String name) { return DdlService.quoteIdentifier(config, name); }
+                    @Override public String literal(Object value, String type) {
+                        return com.segfault03.ideadb.provider.DatabaseProviders.get(config.getType()).sqlLiteral(value, type);
+                    }
+                };
+            }
+            @Override public List<String> primaryKeys() { return tableMetadata.getPrimaryKeyColumnNames(); }
+            @Override public void pasted(String summary) {
+                banner.clear(BANNER_CLIPBOARD);
+                // Invalid cells keep the footer that names them; the paste summary would hide them.
+                if (tableModel.grid().errors().isEmpty()) DatabaseUi.status(statusLabel, summary, DatabaseUi.Tone.WARNING);
+            }
+            @Override public void refuse(String title, String detail) { banner.warning(BANNER_CLIPBOARD, title, detail, Map.of()); }
         });
+        try { clipboard.registerShortcuts(clipboardShortcuts); }
+        catch (RuntimeException noActionSystem) { /* previews without an action manager keep the table's own binding */ }
         JMenuItem inspectItem = new JMenuItem("Inspect", AllIcons.Actions.Preview);
         inspectItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK));
         inspectItem.addActionListener(event -> { if (!inspectorVisible) toggleInspector(); });
         JMenuItem deleteItem = new JMenuItem("Delete Rows", AllIcons.General.Remove);
         deleteItem.addActionListener(event -> deleteSelectedRows());
-        cellMenu.add(copyItem);
         cellMenu.add(inspectItem);
         cellMenu.addSeparator();
         cellMenu.add(nullBtn);
@@ -352,6 +366,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         cellMenu.add(revertSelectedItem);
         cellMenu.addSeparator();
         cellMenu.add(deleteItem);
+        clipboard.install(cellMenu);
+        cellMenu.insert(new JPopupMenu.Separator(), 4);
         dataTable.setComponentPopupMenu(cellMenu);
         dataTable.addMouseListener(new MouseAdapter() {
             private void selectPopupCell(MouseEvent event) {
@@ -383,7 +399,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 boolean editable = row >= 0 && col >= 0 && !isBusy() && !disposed;
                 List<int[]> cells = selectedCells();
                 nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
-                copyItem.setEnabled(row >= 0 && col >= 0);
+                clipboard.updateMenu();
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(editable && delRowBtn.isEnabled());
                 defaultBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canUseDefault(cell[0], cell[1])));
@@ -1312,6 +1328,15 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
         tasks.cancelPending();
         com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(tasks::close);
         if (autoRefreshTimer != null) autoRefreshTimer.stop();
+        if (clipboard != null) clipboard.stop();
+        com.intellij.openapi.util.Disposer.dispose(clipboardShortcuts);
+    }
+
+    /** The IDE's Copy and Paste act on the grid only while the grid itself has focus, not its cell editor or the filters. */
+    @Override public void uiDataSnapshot(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.DataSink sink) {
+        if (clipboard == null || dataTable == null || !dataTable.isFocusOwner()) return;
+        sink.set(com.intellij.openapi.actionSystem.PlatformDataKeys.COPY_PROVIDER, clipboard);
+        sink.set(com.intellij.openapi.actionSystem.PlatformDataKeys.PASTE_PROVIDER, clipboard);
     }
 
     private boolean isBusy() { return mutationRunning || readRunning; }

@@ -164,6 +164,8 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
         } else if (isAuto && value == RowDefaults.Value.USE_DEFAULT) {
             setText("(Auto)");
         }
+        if (table.getClientProperty(PasteArrival.PROPERTY) instanceof PasteArrival arrival)
+            c.setBackground(arrival.paint(c.getBackground(), modelRow, modelCol));
         return c;
     }
 }
