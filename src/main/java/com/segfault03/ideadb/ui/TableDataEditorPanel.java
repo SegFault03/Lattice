@@ -312,7 +312,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable {
                 pageSizeCombo, prevPageBtn, nextPageBtn));
         heading.add(toolbar, BorderLayout.NORTH);
         heading.add(filters, BorderLayout.CENTER);
-        banner = new ErrorBanner(project, new Insets(8, 12, 0, 12));
+        banner = new ErrorBanner(project, new Insets(8, 12, 8, 12));
         heading.add(banner, BorderLayout.SOUTH);
         tableWorkspace.add(heading, BorderLayout.NORTH);
 
