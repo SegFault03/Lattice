@@ -1122,7 +1122,7 @@ public class ConnectionDialog extends DialogWrapper {
                         testStatusLabel.setToolTipText("Driver: " + result.getDriverName() + " " + result.getDriverVersion() + "; " + result.getResponseTimeMs() + " ms");
 
                     } else {
-                        DatabaseUi.status(testStatusLabel, "Connection failed · Check the settings", DatabaseUi.Tone.ERROR);
+                        DatabaseUi.status(testStatusLabel, "Settings kept · Edit them and test again", DatabaseUi.Tone.ERROR);
                         testStatusLabel.setToolTipText(result.getSummaryMessage());
                         showBanner(() -> banner.error(TEST, "Connection failed", result.getSummaryMessage(), Map.of("Test again", this::doTestConnection)));
                     }

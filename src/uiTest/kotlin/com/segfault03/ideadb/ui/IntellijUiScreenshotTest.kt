@@ -816,7 +816,7 @@ class IntellijUiScreenshotTest {
                         // on the IDE EDT and still require the backend's failure, now in the dialog's banner.
                         withContext(OnDispatcher.EDT) { cast(failureTest.component, LiveToolbarButton::class).doClick() }
                         waitUntil("failed connection status from the downloaded driver") {
-                            mysqlDialog.hasSubtext("Connection failed · Check the settings")
+                            mysqlDialog.hasSubtext("Settings kept · Edit them and test again")
                         }
                         waitUntil("connection failure banner") {
                             mysqlDialog.xx { byJavaClass("com.intellij.ui.InlineBanner") }.list().any { it.hasSubtext("Connection failed") && it.hasSubtext("Test again") }
