@@ -34,13 +34,16 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
     }
 
     // Modified existing cell (UPDATE): Ocean / Cyan highlight
-    private final JBColor modifiedBg = new JBColor(new Color(205, 232, 255), new Color(24, 72, 115));
+    /** Staged-state backgrounds, shared with the inspector's Record tab. */
+    static final JBColor MODIFIED_BG = new JBColor(new Color(205, 232, 255), new Color(24, 72, 115));
+    private final JBColor modifiedBg = MODIFIED_BG;
     private final JBColor modifiedFg = new JBColor(new Color(0, 45, 120), new Color(175, 225, 255));
     private final JBColor modifiedBorder = new JBColor(new Color(28, 125, 225), new Color(65, 155, 250));
     private final JBColor modifiedSelBg = new JBColor(new Color(175, 215, 250), new Color(36, 96, 152));
 
     // New inserted row cell (INSERT): Mint / Emerald highlight
-    private final JBColor newRowBg = new JBColor(new Color(220, 245, 225), new Color(24, 70, 44));
+    static final JBColor NEW_ROW_BG = new JBColor(new Color(220, 245, 225), new Color(24, 70, 44));
+    private final JBColor newRowBg = NEW_ROW_BG;
     private final JBColor newRowFg = new JBColor(new Color(15, 90, 40), new Color(145, 240, 175));
     private final JBColor newRowBorder = new JBColor(new Color(38, 155, 78), new Color(72, 190, 118));
     private final JBColor newRowSelBg = new JBColor(new Color(195, 235, 205), new Color(34, 92, 60));
@@ -51,7 +54,8 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
     private final JBColor deletedSelBg = new JBColor(new Color(0xF6CFCF), new Color(0x5C3336));
 
     // Validation Error: Rose / Red highlight
-    private final JBColor errorBg = new JBColor(new Color(255, 225, 225), new Color(90, 25, 30));
+    static final JBColor ERROR_BG = new JBColor(new Color(255, 225, 225), new Color(90, 25, 30));
+    private final JBColor errorBg = ERROR_BG;
     private final JBColor errorFg = new JBColor(new Color(180, 20, 20), new Color(255, 130, 130));
     private final JBColor errorBorder = new JBColor(new Color(220, 40, 40), new Color(240, 70, 70));
     private final JBColor errorSelBg = new JBColor(new Color(255, 200, 200), new Color(115, 35, 40));

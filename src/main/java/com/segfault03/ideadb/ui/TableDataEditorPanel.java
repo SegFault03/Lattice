@@ -94,6 +94,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private final com.intellij.openapi.Disposable clipboardShortcuts = com.intellij.openapi.util.Disposer.newDisposable("Lattice table clipboard");
     private WrappingLabel validationDetails;
     private CellDetailsPanel cellDetails;
+    private RecordPanel recordPanel;
+    /** The inspector's side panel: the Cell tab ({@link #cellDetails}) and the Record tab ({@link #recordPanel}). */
+    private com.intellij.ui.components.JBTabbedPane sidePanel;
     private JLayeredPane gridOverlay;
     private ResizeHandle inspectorResizeHandle;
     private int inspectorWidth = -1;
@@ -347,7 +350,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         dataTable.getColumnModel().getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         dataTable.setDefaultRenderer(Object.class, new GridCellRenderer(tableModel, new GridCellRenderer.Inspection() {
             @Override public boolean headerSelected() { return dataTable.getSelectedHeaderColumn() >= 0; }
-            @Override public boolean cellInspected() { return inspectorVisible && cellDetails != null && !cellDetails.isColumnMode(); }
+            @Override public boolean cellInspected() { return inspectorVisible && cellDetails != null && !recordTab() && !cellDetails.isColumnMode(); }
             @Override public int row() { return cellDetails.inspectedRow(); }
             @Override public int column() { return cellDetails.inspectedColumn(); }
         }));
@@ -377,10 +380,15 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         catch (RuntimeException noActionSystem) { /* previews without an action manager keep the table's own binding */ }
         JMenuItem inspectItem = new JMenuItem("Inspect", AllIcons.Actions.Preview);
         inspectItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK));
-        inspectItem.addActionListener(event -> { if (!inspectorVisible) toggleInspector(); });
+        inspectItem.addActionListener(event -> { if (!inspectorVisible) toggleInspector(); else if (recordTab()) sidePanel.setSelectedIndex(0); });
+        JMenuItem recordItem = new JMenuItem("Show Record");
+        recordItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK));
+        recordItem.setToolTipText("Every field of this row in the inspector's Record tab");
+        recordItem.addActionListener(event -> openRecord());
         JMenuItem deleteItem = new JMenuItem("Delete Rows", AllIcons.General.Remove);
         deleteItem.addActionListener(event -> deleteSelectedRows());
         cellMenu.add(inspectItem);
+        cellMenu.add(recordItem);
         cellMenu.addSeparator();
         cellMenu.add(nullBtn);
         cellMenu.add(defaultBtn);
@@ -480,7 +488,23 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             @Override public void close() { setInspectorVisible(false); }
             @Override public void draftChanged() { updatePendingChangesState(cellDetails.hasDraftChange()); }
         });
-        cellDetails.setBorder(JBUI.Borders.customLineLeft(JBUI.CurrentTheme.ActionButton.SEPARATOR_COLOR));
+        recordPanel = new RecordPanel(dataTable, tableModel, (row, column) -> {
+            int viewRow = dataTable.convertRowIndexToView(row), viewColumn = dataTable.convertColumnIndexToView(column);
+            sidePanel.setSelectedIndex(0);
+            dataTable.changeSelection(viewRow, viewColumn, false, false);
+            openCellDetails(viewRow, viewColumn);
+        }, () -> setInspectorVisible(false));
+        sidePanel = new com.intellij.ui.components.JBTabbedPane();
+        sidePanel.addTab("Cell", cellDetails);
+        sidePanel.addTab("Record", recordPanel);
+        sidePanel.setToolTipTextAt(0, "The selected cell (Alt+Enter)");
+        sidePanel.setToolTipTextAt(1, "Every field of the selected row (Shift+Enter)");
+        sidePanel.setBorder(JBUI.Borders.customLineLeft(JBUI.CurrentTheme.ActionButton.SEPARATOR_COLOR));
+        sidePanel.getModel().addChangeListener(event -> {
+            if (recordTab()) { cellDetails.finishEditing(); recordPanel.follow(); }
+            else followGridSelection();
+            dataTable.repaint();
+        });
         gridOverlay = new JLayeredPane() {
             // The inspector is docked to the right edge for the full height of the editor (toolbar to
             // status bar); the table workspace gives up that width while it is shown.
@@ -491,7 +515,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                         Math.min(Math.max(JBUI.scale(320), getWidth() - JBUI.scale(160)), inspectorWidth)));
                 int docked = inspectorVisible ? width : 0;
                 tableWorkspace.setBounds(0, 0, getWidth() - docked, getHeight());
-                cellDetails.setBounds(getWidth() - width, 0, width, getHeight());
+                sidePanel.setBounds(getWidth() - width, 0, width, getHeight());
                 if (inspectorResizeHandle != null) inspectorResizeHandle.setBounds(
                         getWidth() - width - JBUI.scale(3), 0, JBUI.scale(6), getHeight());
             }
@@ -499,9 +523,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             @Override public Dimension getMinimumSize() { return tableWorkspace.getMinimumSize(); }
         };
         gridOverlay.add(tableWorkspace, JLayeredPane.DEFAULT_LAYER);
-        gridOverlay.add(cellDetails, JLayeredPane.PALETTE_LAYER);
+        gridOverlay.add(sidePanel, JLayeredPane.PALETTE_LAYER);
         inspectorResizeHandle = new ResizeHandle("Resize inspector horizontally", true, -1,
-                () -> inspectorWidth < 0 ? cellDetails.getWidth() : Math.min(inspectorWidth,
+                () -> inspectorWidth < 0 ? sidePanel.getWidth() : Math.min(inspectorWidth,
                         Math.max(JBUI.scale(320), gridOverlay.getWidth() - JBUI.scale(160))), width -> {
                     cellDetails.dismissCopiedHint();
                     inspectorWidth = Math.max(JBUI.scale(320), Math.min(
@@ -510,7 +534,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 });
         gridOverlay.add(inspectorResizeHandle, JLayeredPane.MODAL_LAYER);
         inspectorResizeHandle.setVisible(false);
-        cellDetails.setVisible(false);
+        sidePanel.setVisible(false);
         tableWorkspace.add(dataScroll, BorderLayout.CENTER);
         add(gridOverlay, BorderLayout.CENTER);
         dataTable.addMouseListener(new MouseAdapter() {
@@ -569,10 +593,16 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 toggleInspector();
             }
         });
+        // Shift+Enter in the grid opens the Record tab (JTable's own binding moves the selection up a row).
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK), "lattice.record");
+        dataTable.getActionMap().put("lattice.record", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { openRecord(); }
+        });
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "closeCellDetails");
         getActionMap().put("closeCellDetails", new AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent event) {
-                if (inspectorVisible) cellDetails.handleEscape();
+                if (inspectorVisible && recordTab()) setInspectorVisible(false);
+                else if (inspectorVisible) cellDetails.handleEscape();
             }
         });
 
@@ -622,7 +652,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         if (cellDetails == null || inspectorVisible == visible) return;
         if (!visible && cellDetails.isEditing() && !cellDetails.finishEditing()) return;
         inspectorVisible = visible;
-        cellDetails.setVisible(visible);
+        sidePanel.setVisible(visible);
         inspectorResizeHandle.setVisible(visible);
         if (!visible) cellDetails.dismissCopiedHint();
         if (!visible) inspectedHeaderName = null;
@@ -633,8 +663,20 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         dataTable.repaint();
     }
 
+    private boolean recordTab() { return sidePanel != null && sidePanel.getSelectedIndex() == 1; }
+
+    /** Opens the Record tab on the selected row (the first row when none is selected). */
+    private void openRecord() {
+        if (recordPanel == null || dataTable.getRowCount() == 0 || !finishGridCellEditing()) return;
+        if (dataTable.getSelectedRow() < 0) dataTable.changeSelection(0, Math.max(0, dataTable.getSelectedColumn()), false, false);
+        sidePanel.setSelectedIndex(1);
+        recordPanel.follow();
+        setInspectorVisible(true);
+    }
+
     private void toggleInspector() {
-        if (inspectorVisible) { cellDetails.handleEscape(); return; }
+        if (inspectorVisible) { if (recordTab()) setInspectorVisible(false); else cellDetails.handleEscape(); return; }
+        if (sidePanel != null) sidePanel.setSelectedIndex(0);
         if (dataTable.getSelectedHeaderColumn() >= 0 && dataTable.getSelectedHeaderColumn() < tableModel.getColumnCount()) {
             openColumnDetails(dataTable.convertColumnIndexToView(dataTable.getSelectedHeaderColumn()));
             return;
@@ -723,6 +765,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
 
     private void followGridSelection() {
         if (!inspectorVisible) return;
+        if (recordTab()) { recordPanel.follow(); return; }
         int viewRow = dataTable.getSelectedRow();
         int viewColumn = dataTable.getSelectedColumn();
         if (viewRow >= 0 && viewColumn >= 0) openCellDetails(viewRow, viewColumn);
@@ -730,6 +773,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
 
     private void refreshInspector() {
         if (!inspectorVisible || cellDetails == null || disposed) return;
+        if (recordTab()) { recordPanel.follow(); return; }
         int col = cellDetails.inspectedColumn();
         if (cellDetails.isColumnMode()) {
             if (inspectedHeaderName != null) col = tableModel.grid().columnIndex(inspectedHeaderName);

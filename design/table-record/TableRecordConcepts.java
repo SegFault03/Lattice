@@ -70,13 +70,15 @@ public final class TableRecordConcepts {
             SwingUtilities.invokeAndWait(() -> {
                 try {
                     List<String> defaults = List.of("a-01-record", "b-02-compare", "c-01-expanded");
-                    if (dark) { for (String name : defaults) frame(name, t); return; }
+                    if (dark) { for (String name : defaults) frame(name, t); built("f-01-record", t); return; }
                     for (String name : List.of("00-baseline", "a-01-record", "a-02-filter", "a-03-edited", "a-04-new-row",
                             "b-01-one-row", "b-02-compare", "b-03-edited", "c-01-expanded", "c-02-json"))
                         frame(name, t);
+                    for (String name : List.of("f-01-record", "f-02-filter", "f-03-edited", "f-04-new-row", "f-05-cell-tab")) built(name, t);
                     doubleFonts();
                     fontTwo = true;
                     for (String name : defaults) frame(name + "-font2", t);
+                    built("f-01-record-font2", t);
                 } catch (Exception failure) { throw new RuntimeException(failure); }
             });
             System.exit(0);
@@ -172,6 +174,31 @@ public final class TableRecordConcepts {
         table.setDefaultRenderer(Object.class, (t, value, isSelected, focus, row, column) ->
                 production.getTableCellRendererComponent(t, value, t.isCellSelected(row, column), focus, row, column));
         render(panel, table, select, overlay, anchor, name + "-" + theme);
+    }
+
+    /** The production build: the inspector's Record tab beside Cell, opened with the real code. */
+    private static void built(String name, String theme) throws Exception {
+        String step = name.replace("-font2", "");
+        TableDataEditorPanel panel = widePanel();
+        GridTableModel model = (GridTableModel) field(panel, "tableModel");
+        JTable table = (JTable) field(panel, "dataTable");
+        if (fontTwo) table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + JBUI.scale(8));
+        ((JComponent) table).putClientProperty(com.intellij.ui.render.RenderingUtil.ALWAYS_PAINT_SELECTION_AS_FOCUSED, true);
+        table.setSelectionBackground(JBUI.CurrentTheme.Table.Selection.background(true));
+        table.setSelectionForeground(JBUI.CurrentTheme.Table.Selection.foreground(true));
+        int row = OLIVIA;
+        if (step.equals("f-03-edited")) model.setValueAt("12.00", OLIVIA, 5);
+        if (step.equals("f-04-new-row")) { model.addRow(); row = model.getRowCount() - 1; }
+        Method pending = panel.getClass().getDeclaredMethod("updatePendingChangesState"); pending.setAccessible(true); pending.invoke(panel);
+        panel.setSize(WIDTH, fontTwo ? HEIGHT + 200 : HEIGHT);
+        table.changeSelection(row, 1, false, false);
+        Method open = panel.getClass().getDeclaredMethod(step.equals("f-05-cell-tab") ? "toggleInspector" : "openRecord"); open.setAccessible(true); open.invoke(panel);
+        if (step.equals("f-02-filter")) ((SearchTextField) field(field(panel, "recordPanel"), "filter")).setText("at");
+        int selected = row;
+        TableCellRenderer production = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (t, value, isSelected, focus, r, column) ->
+                production.getTableCellRendererComponent(t, value, t.isCellSelected(r, column), focus, r, column));
+        render(panel, table, () -> table.scrollRectToVisible(table.getCellRect(selected, 0, true)), null, "right", name + "-" + theme);
     }
 
     private static String shown(Object value) {
