@@ -38,7 +38,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
-- T1.7 record (transposed) view for wide rows: UI work, research and concepts first. Then the rest of milestone 0.3 in `ROADMAP.md` order.
+- T1.7 (in progress): research `.temp/research/t1.7-record-view.md` (not tracked; DataGrip Record View and Transpose, DBeaver record mode, TablePlus sidebar, Beekeeper JSON sidebar, Airtable). Concepts round 1: https://claude.ai/artifact/BvMVqEfKD2EbFFkKysqpUB (A record panel in the inspector's side area, B transpose the grid, C expand in place, radical), on a synthetic 14-column fixture built in the study. Recommended A with Cell | Record tabs in one side panel. Waiting for the owner's pick. Study: `design/table-record/`.
+- Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## Known gaps and findings
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
