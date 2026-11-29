@@ -86,7 +86,7 @@ Each milestone is a release. Sizes: S ≤ 1 day, M 2–4 days, L 1–2 weeks, XL
 - [x] T1.3 Multi-row selection; bulk delete, set NULL, set DEFAULT with one confirmation (M)
 - [x] T1.4 Copy as TSV, CSV, Markdown, JSON, SQL INSERT/UPDATE; paste multi-cell from clipboard into staged edits (M)
 - [x] T1.5 Find in grid (Ctrl+F) and quick filter from cell ("Filter by this value", "Exclude") (M)
-- [ ] T1.6 Undo/redo of staged edits (M)
+- [x] T1.6 Undo/redo of staged edits (M)
 - [ ] T1.7 Record (transposed) view for wide rows (M)
 - [ ] T1.8 FK navigation: jump to referenced row; show referencing rows (M)
 - [ ] T1.9 Selection aggregates in the status bar (count, sum, avg, min, max) (S)

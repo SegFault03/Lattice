@@ -137,4 +137,11 @@ public final class ChangeSet {
     public boolean isEmpty() { return edits.isEmpty() && inserts.isEmpty() && deletes.isEmpty(); }
 
     private static <K, V> Map<K, V> copy(Map<K, V> map) { return new LinkedHashMap<>(map); }
+
+    /** Same staged edits, inserts and deletes; errors follow from those, so they are not compared. */
+    @Override public boolean equals(Object other) {
+        return other instanceof ChangeSet set && edits.equals(set.edits) && inserts.equals(set.inserts) && deletes.equals(set.deletes);
+    }
+
+    @Override public int hashCode() { return java.util.Objects.hash(edits, inserts, deletes); }
 }

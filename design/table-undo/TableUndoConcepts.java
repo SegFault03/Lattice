@@ -62,13 +62,15 @@ public final class TableUndoConcepts {
             SwingUtilities.invokeAndWait(() -> {
                 try {
                     List<String> defaults = List.of("a-01-staged", "b-02-history", "c-01-log");
-                    if (dark) { for (String name : defaults) frame(name, t); return; }
+                    if (dark) { for (String name : defaults) frame(name, t); built("f-01-menu", t); return; }
                     for (String name : List.of("00-baseline", "a-01-staged", "a-02-undone", "a-03-menu", "a-04-nothing",
                             "b-01-toolbar", "b-02-history", "b-03-undone-two", "c-01-log", "c-02-undone", "c-03-hover"))
                         frame(name, t);
+                    for (String name : List.of("f-01-menu", "f-02-undo-to", "f-03-undone", "f-04-redone", "f-05-nothing")) built(name, t);
                     doubleFonts();
                     fontTwo = true;
                     for (String name : defaults) frame(name + "-font2", t);
+                    built("f-01-menu-font2", t);
                 } catch (Exception failure) { throw new RuntimeException(failure); }
             });
             System.exit(0);
@@ -87,7 +89,7 @@ public final class TableUndoConcepts {
         for (String key : fontKeys()) UIManager.put(key, doubled);
     }
 
-    enum Anchor { CELL, UNDO_BUTTON, RIGHT }
+    enum Anchor { CELL, SUBMENU, UNDO_BUTTON, RIGHT }
     private record Overlay(Component component, Anchor anchor) {}
 
     private static void frame(String name, String theme) throws Exception {
@@ -158,6 +160,54 @@ public final class TableUndoConcepts {
                 c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new JBColor(0x3574F0, 0x548AF7), JBUI.scale(2)), JBUI.Borders.empty(0, 6)));
             return cell;
         });
+        render(panel, table, select, overlays, name + "-" + theme);
+    }
+
+    /** The production build: real steps through the model, the real cell menu and the real undo. */
+    private static void built(String name, String theme) throws Exception {
+        String step = name.replace("-font2", "");
+        TableDataEditorPanel panel = (TableDataEditorPanel) invokeStatic(Class.forName("UiPreview"), "table", false);
+        GridTableModel model = (GridTableModel) field(panel, "tableModel");
+        JTable table = (JTable) field(panel, "dataTable");
+        if (fontTwo) table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + JBUI.scale(8));
+        ((JComponent) table).putClientProperty(com.intellij.ui.render.RenderingUtil.ALWAYS_PAINT_SELECTION_AS_FOCUSED, true);
+        table.setSelectionBackground(JBUI.CurrentTheme.Table.Selection.background(true));
+        table.setSelectionForeground(JBUI.CurrentTheme.Table.Selection.foreground(true));
+        if (!step.equals("f-05-nothing")) {
+            model.step("Set NULL on 3 Cells", () -> { for (int row = 1; row <= 3; row++) model.setValueAt(null, row, 2); });
+            model.paste(Arrays.stream(PASTE).map(List::of).toList(), new int[]{9, 10, 11}, new int[]{2, 3, 4}, List.of());
+            model.markDeleted(List.of(6));
+        }
+        Method pending = panel.getClass().getDeclaredMethod("updatePendingChangesState"); pending.setAccessible(true); pending.invoke(panel);
+        List<Overlay> overlays = new ArrayList<>();
+        Method undo = panel.getClass().getDeclaredMethod("undo", int.class); undo.setAccessible(true);
+        Method redo = panel.getClass().getDeclaredMethod("redo"); redo.setAccessible(true);
+        Runnable select = () -> table.clearSelection();
+        switch (step) {
+            case "f-01-menu", "f-02-undo-to" -> {
+                table.changeSelection(4, 1, false, false);
+                JPopupMenu menu = table.getComponentPopupMenu();
+                Method items = panel.getClass().getDeclaredMethod("updateUndoItems", JMenuItem.class, JMenu.class, JMenuItem.class); items.setAccessible(true);
+                items.invoke(panel, menu.getComponent(0), menu.getComponent(1), menu.getComponent(2));
+                overlays.add(new Overlay(menu, Anchor.CELL));
+                if (step.equals("f-02-undo-to")) {
+                    JMenu to = (JMenu) menu.getComponent(1);
+                    to.setArmed(true);
+                    JPopupMenu sub = to.getPopupMenu();
+                    ((JMenuItem) sub.getComponent(0)).setArmed(true);
+                    ((JMenuItem) sub.getComponent(1)).setArmed(true);
+                    overlays.add(new Overlay(sub, Anchor.SUBMENU));
+                }
+                select = () -> table.changeSelection(4, 1, false, false);
+            }
+            case "f-03-undone" -> { undo.invoke(panel, 1); select = () -> { }; }
+            case "f-04-redone" -> { undo.invoke(panel, 2); redo.invoke(panel); select = () -> { }; }
+            case "f-05-nothing" -> { undo.invoke(panel, 1); }
+            default -> { }
+        }
+        TableCellRenderer production = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (t, value, selected, focus, row, column) ->
+                production.getTableCellRendererComponent(t, value, t.isCellSelected(row, column), focus, row, column));
         render(panel, table, select, overlays, name + "-" + theme);
     }
 
@@ -282,6 +332,12 @@ public final class TableUndoConcepts {
                 } else {
                     Rectangle cell = table.getCellRect(4, 1, true);
                     p = SwingUtilities.convertPoint(table, new Point(cell.x + cell.width / 2, cell.y + cell.height / 2), panel);
+                    if (overlay.anchor() == Anchor.SUBMENU) {
+                        Component menu = overlays.getFirst().component();
+                        menu.setSize(menu.getPreferredSize());
+                        ((Container) menu).doLayout();
+                        p = new Point(Math.min(p.x, WIDTH - menu.getWidth()) + menu.getWidth() - 4, Math.max(8, Math.min(p.y, panel.getHeight() - menu.getHeight() - 8)) + ((Container) menu).getComponent(1).getY());
+                    }
                 }
             }
             for (int pass = 0; pass < 3; pass++) invokeStatic(preview, "layout", (Container) part);

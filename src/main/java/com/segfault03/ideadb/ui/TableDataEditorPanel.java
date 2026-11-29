@@ -241,13 +241,17 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         nullBtn.setToolTipText("Set every selected cell that allows it to SQL NULL");
         nullBtn.addActionListener(event -> {
             if(isBusy() || disposed || !finishCellEditing()) return;
-            for(int[] cell:selectedCells()) if(canSetNull(cell[0],cell[1])) tableModel.setValueAt(null,cell[0],cell[1]);
+            List<int[]> cells = selectedCells().stream().filter(cell -> canSetNull(cell[0], cell[1])).toList();
+            tableModel.step("Set NULL on " + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"),
+                    () -> cells.forEach(cell -> tableModel.setValueAt(null, cell[0], cell[1])));
         });
         JMenuItem defaultBtn=new JMenuItem("Use database default");
         defaultBtn.setToolTipText("Use the database default for every selected cell whose column has one");
         defaultBtn.addActionListener(event -> {
             if(isBusy() || disposed || !finishCellEditing()) return;
-            for(int[] cell:selectedCells()) if(canUseDefault(cell[0],cell[1])) tableModel.setValueAt(RowDefaults.Value.USE_DEFAULT,cell[0],cell[1]);
+            List<int[]> cells = selectedCells().stream().filter(cell -> canUseDefault(cell[0], cell[1])).toList();
+            tableModel.step("Use Default in " + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"),
+                    () -> cells.forEach(cell -> tableModel.setValueAt(RowDefaults.Value.USE_DEFAULT, cell[0], cell[1])));
         });
         JMenuItem revertSelectedItem=new JMenuItem("Revert Selected", AllIcons.Actions.Rollback);
         revertSelectedItem.setToolTipText("Undo the staged changes and deletion marks of the selection");
@@ -368,6 +372,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             }
             @Override public void refuse(String title, String detail) { banner.warning(BANNER_CLIPBOARD, title, detail, Map.of()); }
         });
+        installUndoKeys();
         try { clipboard.registerShortcuts(clipboardShortcuts); }
         catch (RuntimeException noActionSystem) { /* previews without an action manager keep the table's own binding */ }
         JMenuItem inspectItem = new JMenuItem("Inspect", AllIcons.Actions.Preview);
@@ -383,14 +388,25 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         cellMenu.addSeparator();
         cellMenu.add(deleteItem);
         clipboard.install(cellMenu);
-        cellMenu.insert(new JPopupMenu.Separator(), 4);
+        JMenuItem undoItem = new JMenuItem("Undo", AllIcons.Actions.Undo);
+        undoItem.setAccelerator(shortcut(com.intellij.openapi.actionSystem.IdeActions.ACTION_UNDO, KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK)));
+        undoItem.addActionListener(event -> undo(1));
+        JMenu undoToMenu = DatabaseUi.submenu("Undo To");
+        JMenuItem redoItem = new JMenuItem("Redo", AllIcons.Actions.Redo);
+        redoItem.setAccelerator(shortcut(com.intellij.openapi.actionSystem.IdeActions.ACTION_REDO, KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)));
+        redoItem.addActionListener(event -> redo());
+        cellMenu.insert(new JPopupMenu.Separator(), 0);
+        cellMenu.insert(redoItem, 0);
+        cellMenu.insert(undoToMenu, 0);
+        cellMenu.insert(undoItem, 0);
+        cellMenu.insert(new JPopupMenu.Separator(), 8);
         JMenuItem filterItem = new JMenuItem("Filter", AllIcons.General.Filter);
         filterItem.addActionListener(event -> quickFilter(false));
         JMenuItem excludeItem = new JMenuItem("Exclude");
         excludeItem.addActionListener(event -> quickFilter(true));
-        cellMenu.insert(filterItem, 5);
-        cellMenu.insert(excludeItem, 6);
-        cellMenu.insert(new JPopupMenu.Separator(), 7);
+        cellMenu.insert(filterItem, 9);
+        cellMenu.insert(excludeItem, 10);
+        cellMenu.insert(new JPopupMenu.Separator(), 11);
         dataTable.setComponentPopupMenu(cellMenu);
         dataTable.addMouseListener(new MouseAdapter() {
             private void selectPopupCell(MouseEvent event) {
@@ -423,6 +439,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 List<int[]> cells = selectedCells();
                 nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
                 clipboard.updateMenu();
+                updateUndoItems(undoItem, undoToMenu, redoItem);
                 updateQuickFilterItems(filterItem, excludeItem);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(editable && delRowBtn.isEnabled());
@@ -1364,6 +1381,101 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     }
 
     private boolean isBusy() { return mutationRunning || readRunning; }
+
+    private boolean canUndo() { return !isBusy() && !disposed && !tableUnavailable && !tableMetadata.isView() && !dataTable.isEditing(); }
+
+    /** The keymap's shortcut for an IDE action, so menus show what the user's keymap uses. */
+    private static KeyStroke shortcut(String actionId, KeyStroke fallback) {
+        try {
+            for (var shortcut : com.intellij.openapi.keymap.KeymapUtil.getActiveKeymapShortcuts(actionId).getShortcuts())
+                if (shortcut instanceof com.intellij.openapi.actionSystem.KeyboardShortcut key && key.getSecondKeyStroke() == null) return key.getFirstKeyStroke();
+        } catch (RuntimeException noKeymap) { /* previews without an application */ }
+        return fallback;
+    }
+
+    /**
+     * The IDE's Undo and Redo shortcuts act on staged edits while the grid has focus (component actions win over the
+     * global ones); while a cell is being edited they pass to the editor's text. The table's own bindings cover previews.
+     */
+    private void installUndoKeys() {
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK), "lattice.undo");
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_Z, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK), "lattice.redo");
+        dataTable.getActionMap().put("lattice.undo", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { undo(1); } });
+        dataTable.getActionMap().put("lattice.redo", new AbstractAction() { @Override public void actionPerformed(java.awt.event.ActionEvent e) { redo(); } });
+        try {
+            for (boolean isRedo : new boolean[]{false, true}) {
+                String id = isRedo ? com.intellij.openapi.actionSystem.IdeActions.ACTION_REDO : com.intellij.openapi.actionSystem.IdeActions.ACTION_UNDO;
+                new com.intellij.openapi.project.DumbAwareAction() {
+                    @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { if (isRedo) redo(); else undo(1); }
+                    @Override public void update(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) {
+                        event.getPresentation().setEnabled(canUndo() && (isRedo ? tableModel.grid().redoLabel() != null : !tableModel.grid().undoLabels().isEmpty()));
+                    }
+                    @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() {
+                        return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT;
+                    }
+                }.registerCustomShortcutSet(com.intellij.openapi.keymap.KeymapUtil.getActiveKeymapShortcuts(id), dataTable, clipboardShortcuts);
+            }
+        } catch (RuntimeException noActionSystem) { /* previews: the table's own bindings above */ }
+    }
+
+    /** Undo and Redo name their step; Undo To lists the steps, newest first, when there are two or more. */
+    private void updateUndoItems(JMenuItem undoItem, JMenu undoToMenu, JMenuItem redoItem) {
+        List<String> steps = tableModel.grid().undoLabels();
+        String redoLabel = tableModel.grid().redoLabel();
+        boolean allowed = canUndo();
+        undoItem.setText(steps.isEmpty() ? "Undo" : "Undo " + steps.getFirst());
+        undoItem.setEnabled(allowed && !steps.isEmpty());
+        redoItem.setText(redoLabel == null ? "Redo" : "Redo " + redoLabel);
+        redoItem.setEnabled(allowed && redoLabel != null);
+        undoToMenu.removeAll();
+        undoToMenu.setVisible(steps.size() > 1);
+        undoToMenu.setEnabled(allowed);
+        for (int i = 0; i < steps.size(); i++) {
+            int count = i + 1;
+            JMenuItem item = new JMenuItem(steps.get(i));
+            item.setToolTipText(count == 1 ? "Undo this step" : "Undo this step and the " + (count - 1) + " after it");
+            item.addActionListener(event -> undo(count));
+            undoToMenu.add(item);
+        }
+    }
+
+    private void undo(int steps) {
+        if (!canUndo()) return;
+        List<String> labels = tableModel.grid().undoLabels();
+        if (labels.isEmpty()) { DatabaseUi.status(statusLabel, "Nothing to undo", DatabaseUi.Tone.NORMAL); return; }
+        String undone = steps == 1 ? labels.getFirst() : Math.min(steps, labels.size()) + " steps";
+        restored(tableModel.undo(steps), "Undid " + undone + " · " + keyText(com.intellij.openapi.actionSystem.IdeActions.ACTION_REDO, "Ctrl+Shift+Z") + " redoes");
+    }
+
+    private void redo() {
+        if (!canUndo()) return;
+        String label = tableModel.grid().redoLabel();
+        if (label == null) { DatabaseUi.status(statusLabel, "Nothing to redo", DatabaseUi.Tone.NORMAL); return; }
+        restored(tableModel.redo(), "Redid " + label);
+    }
+
+    /** Selects and scrolls to the changed cells, tints them as a paste does, and names the step in the footer. */
+    private void restored(List<int[]> cells, String summary) {
+        if (!cells.isEmpty()) {
+            dataTable.clearSelection();
+            for (int[] cell : cells) {
+                int row = dataTable.convertRowIndexToView(cell[0]), column = dataTable.convertColumnIndexToView(cell[1]);
+                if (row >= 0 && column >= 0) dataTable.changeSelection(row, column, true, false);
+            }
+            int first = dataTable.convertRowIndexToView(cells.getFirst()[0]);
+            if (first >= 0) dataTable.scrollRectToVisible(dataTable.getCellRect(first, dataTable.convertColumnIndexToView(cells.getFirst()[1]), true));
+            if (dataTable.getClientProperty(PasteArrival.PROPERTY) instanceof PasteArrival arrival) arrival.start(cells);
+        }
+        if (tableModel.grid().errors().isEmpty())
+            DatabaseUi.status(statusLabel, summary, tableModel.grid().hasChanges() ? DatabaseUi.Tone.WARNING : DatabaseUi.Tone.NORMAL);
+    }
+
+    private static String keyText(String actionId, String fallback) {
+        try {
+            String text = com.intellij.openapi.keymap.KeymapUtil.getFirstKeyboardShortcutText(actionId);
+            return text.isEmpty() ? fallback : text;
+        } catch (RuntimeException noKeymap) { return fallback; }
+    }
 
     /** Names the exact condition each item adds to WHERE, for the selected cell. */
     private void updateQuickFilterItems(JMenuItem filterItem, JMenuItem excludeItem) {

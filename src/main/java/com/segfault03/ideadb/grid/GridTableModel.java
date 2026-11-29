@@ -16,6 +16,7 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
     private final GridModel grid;
     private final BooleanSupplier editingAllowed;
     private final Runnable changed;
+    private int depth;
 
     /** {@code editingAllowed} says whether the surface accepts edits now; {@code changed} runs after each cell edit. */
     public GridTableModel(GridModel grid, BooleanSupplier editingAllowed, Runnable changed) {
@@ -35,10 +36,48 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
 
     public void restoreDraft(TableDraftState.Draft draft) { grid.restoreDraft(draft); fireTableStructureChanged(); }
     public void refreshColumns() { grid.refreshColumns(); fireTableStructureChanged(); }
-    public void addRow() { int row = grid.addRow(); fireTableRowsInserted(row, row); }
+    public void addRow() { ChangeSet before = grid.changes(); int row = grid.addRow(); recorded("Add Row", before); fireTableRowsInserted(row, row); }
     public void removeRows(Collection<Integer> rows) { grid.removeRows(rows); fireTableDataChanged(); }
-    public void markDeleted(Collection<Integer> rows) { int before = grid.rowCount(); grid.markDeleted(rows); fireRowsChanged(before); }
-    public void revert(Collection<Integer> rows, Collection<Integer> columns) { int before = grid.rowCount(); grid.revert(rows, columns); fireRowsChanged(before); }
+    public void markDeleted(Collection<Integer> rows) {
+        int before = grid.rowCount();
+        ChangeSet staged = grid.changes();
+        grid.markDeleted(rows);
+        long count = rows.stream().distinct().count();
+        recorded("Delete " + count + (count == 1 ? " Row" : " Rows"), staged);
+        fireRowsChanged(before);
+    }
+
+    public void revert(Collection<Integer> rows, Collection<Integer> columns) {
+        int before = grid.rowCount();
+        ChangeSet staged = grid.changes();
+        grid.revert(rows, columns);
+        recorded("Revert Selected", staged);
+        fireRowsChanged(before);
+    }
+
+    /**
+     * Runs {@code action} as one undo step named {@code label}: edits inside it (cell by cell) are taken back together.
+     * Steps nest; only the outermost is recorded.
+     */
+    public void step(String label, Runnable action) {
+        ChangeSet before = grid.changes();
+        depth++;
+        try { action.run(); } finally { depth--; }
+        recorded(label, before);
+    }
+
+    /** Takes back the newest {@code steps} steps; returns the cells that changed. One notification follows. */
+    public List<int[]> undo(int steps) { return restored(grid.undo(steps)); }
+
+    public List<int[]> redo() { return restored(grid.redo()); }
+
+    private List<int[]> restored(List<int[]> cells) {
+        fireTableDataChanged();
+        changed.run();
+        return cells;
+    }
+
+    private void recorded(String label, ChangeSet before) { if (depth == 0) grid.record(label, before); }
 
     /** Keeps the selection (Revert Selected acts on it) unless rows went away. */
     private void fireRowsChanged(int before) {
@@ -63,7 +102,9 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
 
     @Override public void setValueAt(Object value, int row, int column) {
         if (!isCellEditable(row, column)) return;
+        ChangeSet before = grid.changes();
         grid.edit(row, column, CellValue.of(value));
+        recorded("Edit " + grid.column(column), before);
         fireTableCellUpdated(row, column);
         changed.run();
     }
@@ -80,6 +121,7 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
      * value fills every cell in {@code fill} instead. One change notification follows the whole paste.
      */
     public PasteResult paste(List<List<String>> clipboard, int[] rows, int[] columns, List<int[]> fill) {
+        ChangeSet before = grid.changes();
         List<int[]> cells = new ArrayList<>();
         int readOnly = 0, rowsPastEnd = 0, cellsPastEnd = 0;
         boolean single = clipboard.size() == 1 && clipboard.getFirst().size() == 1 && fill.size() > 1;
@@ -94,12 +136,14 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
                     if (stage(rows[i], columns[j], fields.get(j))) cells.add(new int[]{rows[i], columns[j]}); else readOnly++;
             }
         }
+        recorded("Paste " + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"), before);
         finish(cells);
         return new PasteResult(cells, readOnly, rowsPastEnd, cellsPastEnd);
     }
 
     /** Stages each clipboard row as a new row, field {@code j} in {@code columns[j]}; other columns keep their defaults. */
     public PasteResult pasteAsNewRows(List<List<String>> clipboard, int[] columns) {
+        ChangeSet before = grid.changes();
         List<int[]> cells = new ArrayList<>();
         int readOnly = 0, cellsPastEnd = 0, first = grid.rowCount();
         for (List<String> fields : clipboard) {
@@ -108,6 +152,8 @@ public final class GridTableModel extends AbstractTableModel implements KeyTable
             for (int j = 0; j < Math.min(fields.size(), columns.length); j++)
                 if (stage(row, columns[j], fields.get(j))) cells.add(new int[]{row, columns[j]}); else readOnly++;
         }
+        int added = grid.rowCount() - first;
+        recorded("Paste " + added + (added == 1 ? " New Row" : " New Rows"), before);
         if (grid.rowCount() > first) {
             fireTableRowsInserted(first, grid.rowCount() - 1);
             changed.run();

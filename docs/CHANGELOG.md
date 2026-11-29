@@ -11,6 +11,7 @@ Patch notes are selected by the exact release version, including prerelease suff
 - CSV export writes NULL as an empty field and an empty string as `""`.
 - A script run that stops at an error can resume at the failed statement.
 - The cell context menu adds Inspect and Delete row.
+- **Undo** and **Redo** (the IDE's Undo/Redo shortcuts in the grid, and named items in the cell menu) step through staged edits one action at a time; **Undo To** takes back several steps at once. History clears on Commit, Revert and reload.
 - **Find** (Ctrl+F in the table editor) highlights matches on the loaded page, counts them, steps with Enter and Shift+Enter, can show matching rows only, and offers to search all rows through WHERE when the page has no match. The cell menu's **Filter** and **Exclude** add the cell's value to WHERE, with IS NULL and IS NOT NULL for NULL cells.
 - Copy selected cells as TSV (Ctrl+C) or, from **Copy As**, CSV, Markdown, JSON, SQL INSERT or SQL UPDATE. **Paste** (Ctrl+V) fills cells from the selected one and **Paste as New Rows** (Ctrl+Shift+V in the grid) adds rows; pasted values stay staged until Commit, and the footer counts anything skipped.
 - Errors in Lattice offer **Report to Lattice on GitHub**, which opens a prefilled issue to review before submitting.

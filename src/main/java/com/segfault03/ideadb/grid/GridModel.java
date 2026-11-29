@@ -9,8 +9,10 @@ import com.segfault03.ideadb.service.DataService;
 import com.segfault03.ideadb.state.TableDraftState;
 
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -44,6 +46,12 @@ public final class GridModel {
     private List<ColumnMetadata> columnMetadata = List.of();
     private List<Row> saved = new ArrayList<>();
     private List<RowId> newRows = List.of();
+    /** Undo and redo: each step keeps the staged state to return to; the newest step is first. */
+    private final Deque<Step> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
+    static final int HISTORY = 100;
+
+    /** A user action: its name and the staged state on the other side of it. */
+    record Step(String label, ChangeSet changes) {}
     private ChangeSet changes = ChangeSet.EMPTY;
     private long nextId = 1;
 
@@ -62,6 +70,7 @@ public final class GridModel {
         saved = new ArrayList<>();
         for (List<Object> row : rows) saved.add(new Row(newId(), row.stream().map(CellValue::of).toList()));
         setChanges(ChangeSet.EMPTY);
+        clearHistory();
         return !sameLayout;
     }
 
@@ -155,6 +164,8 @@ public final class GridModel {
         for (RowId id : ids) next = next.withoutRow(id);
         saved.removeIf(row -> ids.contains(row.id()));
         setChanges(next);
+        // Steps refer to the old baseline.
+        clearHistory();
     }
 
     /** Marks rows for deletion at the next commit; new rows are simply removed. */
@@ -193,9 +204,66 @@ public final class GridModel {
         for (int row = 0; row < rowCount(); row++) if (!isDeleted(row)) committed.add(new Row(id(row), currentValues(row)));
         saved = committed;
         setChanges(ChangeSet.EMPTY);
+        clearHistory();
     }
 
-    public void revert() { setChanges(ChangeSet.EMPTY); }
+    public void revert() { setChanges(ChangeSet.EMPTY); clearHistory(); }
+
+    /** Records a finished user action that started from {@code before}; an action that changed nothing is not a step. */
+    public void record(String label, ChangeSet before) {
+        if (before.equals(changes)) return;
+        undo.push(new Step(label, before));
+        while (undo.size() > HISTORY) undo.removeLast();
+        redo.clear();
+    }
+
+    /** Names of the steps Undo would take back, newest first. */
+    public List<String> undoLabels() { return undo.stream().map(Step::label).toList(); }
+
+    public String redoLabel() { return redo.isEmpty() ? null : redo.peek().label(); }
+
+    /** Takes back the newest {@code steps} steps and returns the cells whose staged state changed (model coordinates). */
+    public List<int[]> undo(int steps) {
+        ChangeSet before = changes;
+        for (int i = 0; i < steps && !undo.isEmpty(); i++) {
+            Step step = undo.pop();
+            redo.push(new Step(step.label(), changes));
+            setChanges(step.changes());
+        }
+        return changedCells(before, changes);
+    }
+
+    /** Reapplies the newest undone step and returns the cells whose staged state changed. */
+    public List<int[]> redo() {
+        if (redo.isEmpty()) return List.of();
+        ChangeSet before = changes;
+        Step step = redo.pop();
+        undo.push(new Step(step.label(), changes));
+        setChanges(step.changes());
+        return changedCells(before, changes);
+    }
+
+    public void clearHistory() { undo.clear(); redo.clear(); }
+
+    /** Cells that differ between two staged states, where their rows are on the page now. */
+    private List<int[]> changedCells(ChangeSet from, ChangeSet to) {
+        Map<RowId, Integer> rows = new HashMap<>();
+        for (int row = 0; row < rowCount(); row++) rows.put(id(row), row);
+        java.util.Set<RowId> touched = new java.util.LinkedHashSet<>();
+        touched.addAll(from.edits().keySet()); touched.addAll(to.edits().keySet());
+        touched.addAll(from.inserts().keySet()); touched.addAll(to.inserts().keySet());
+        touched.addAll(from.deletes()); touched.addAll(to.deletes());
+        List<int[]> cells = new ArrayList<>();
+        for (RowId id : touched) {
+            Integer row = rows.get(id);
+            if (row == null) continue;
+            boolean wholeRow = from.isDeleted(id) != to.isDeleted(id) || !Objects.equals(from.inserts().get(id), to.inserts().get(id));
+            for (int column = 0; column < columns.size(); column++)
+                if (wholeRow || !Objects.equals(from.edit(id, column), to.edit(id, column))) cells.add(new int[]{row, column});
+        }
+        cells.sort(Comparator.<int[]>comparingInt(cell -> cell[0]).thenComparingInt(cell -> cell[1]));
+        return cells;
+    }
 
     /** Re-reads column metadata after the table's columns were loaded, and revalidates every staged cell. */
     public void refreshColumns() {

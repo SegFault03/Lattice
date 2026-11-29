@@ -152,4 +152,35 @@ class GridModelTest {
         assertFalse(grid.isNew(3));
         assertEquals(new CellValue.Present("ada l"), grid.original(0, 1));
     }
+
+    @Test
+    void undoAndRedoRestoreWholeStepsAndForgetOnReload() {
+        GridModel grid = loaded();
+        GridTableModel model = new GridTableModel(grid, () -> true, () -> {});
+        model.step("Set NULL on 2 Cells", () -> { model.setValueAt(null, 0, 1); model.setValueAt(null, 2, 1); });
+        model.setValueAt("bob", 1, 1);
+        assertEquals(List.of("Set NULL on 2 Cells"), grid.undoLabels(), "an edit to the loaded value is not a step");
+        model.markDeleted(List.of(1));
+        model.addRow();
+        assertEquals(List.of("Add Row", "Delete 1 Row", "Set NULL on 2 Cells"), grid.undoLabels());
+
+        List<int[]> changed = model.undo(2);
+        assertEquals(3, grid.rowCount(), "the new row is gone");
+        assertFalse(grid.isDeleted(1));
+        assertEquals(4, changed.size(), "the undeleted row's cells changed; the removed new row is no longer on the page");
+        assertEquals(CellValue.NULL, grid.value(2, 1));
+        assertEquals("Delete 1 Row", grid.redoLabel());
+
+        model.redo();
+        assertTrue(grid.isDeleted(1));
+        model.setValueAt("dee", 0, 1);
+        assertNull(grid.redoLabel(), "a new step drops the undone ones");
+
+        model.undo(10);
+        assertFalse(grid.hasChanges());
+        model.setValueAt("x", 0, 1);
+        grid.load(grid.columns(), grid.types(), grid.currentRows());
+        assertTrue(grid.undoLabels().isEmpty());
+        assertNull(grid.redoLabel());
+    }
 }
