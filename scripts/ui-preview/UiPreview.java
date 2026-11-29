@@ -453,7 +453,7 @@ public final class UiPreview {
         List<List<Object>> rows = new ArrayList<>();
         String[] names = {"Amelia Brooks", "Liam Chen", "Sofia Patel", "Noah Williams", "Olivia Reyes", "Ethan Kim", "Isabella Rossi", "Lucas Martin", "Mia Thompson", "Aiden Davis", "Charlotte Wilson", "Leo Garcia"};
         for (int i = 0; i < names.length; i++) rows.add(new ArrayList<>(Arrays.asList(1001L + i, names[i], i == 3 ? null : names[i].split(" ")[0].toLowerCase(Locale.ROOT) + "@example.com", i == 4 ? "inactive" : "active", new java.math.BigDecimal(i % 3 == 0 ? "240.50" : "0.00"))));
-        invoke(model, "setData", new Class<?>[]{List.class, List.class, List.class}, List.of("id", "name", "email", "status", "balance"), List.of("BIGINT", "VARCHAR", "VARCHAR", "VARCHAR", "DECIMAL"), rows);
+        invoke(model, "load", new Class<?>[]{List.class, List.class, List.class}, List.of("id", "name", "email", "status", "balance"), List.of("BIGINT", "VARCHAR", "VARCHAR", "VARCHAR", "DECIMAL"), rows);
         // The preview task service intentionally does no I/O; release the production panel's
         // initial loading lock after supplying its fixture rows so edits render as usable.
         invoke(panel, "setReadRunning", new Class<?>[]{boolean.class}, false);
@@ -660,7 +660,7 @@ public final class UiPreview {
             if (metadataArrives) {
                 metadata.setColumns(List.of(new ColumnMetadata("id", "INTEGER", java.sql.Types.INTEGER, 10, 0, false, true, false, null),
                         new ColumnMetadata("email", "VARCHAR", java.sql.Types.VARCHAR, 180, 0, true, false, false, null)));
-                invoke(field(editor, "tableModel"), "refreshColumnMetadata", new Class<?>[0]);
+                invoke(field(editor, "tableModel"), "refreshColumns", new Class<?>[0]);
             }
             invoke(editor, "setReadRunning", new Class<?>[]{boolean.class}, false);
             invoke(editor, "refreshInspector", new Class<?>[0]);
@@ -1002,25 +1002,22 @@ public final class UiPreview {
     static void autoEditing(String theme) throws Exception {
         TableDataEditorPanel panel = table(false);
         JTable table = (JTable)field(panel, "dataTable");
-        TableModel model = (TableModel)field(panel, "tableModel");
+        var model = (com.segfault03.ideadb.grid.GridTableModel)field(panel, "tableModel");
         // Header tags are icon-only; auto-increment is named in the inspector, not the column title.
-        var getColumnMeta = model.getClass().getMethod("getColumnMeta", int.class);
-        getColumnMeta.setAccessible(true);
-        ColumnMetadata idColumn = (ColumnMetadata)getColumnMeta.invoke(model, 0);
+        ColumnMetadata idColumn = model.grid().columnMetadata(0);
         if (!model.isCellEditable(0, 0) || !model.getColumnName(0).equals("id") || idColumn == null || !idColumn.isAutoIncrement())
             throw new AssertionError("Auto columns must keep a plain title, stay auto-increment and allow editing");
         model.setValueAt("invalid identity", 0, 0);
         if (((JButton)field(panel, "saveBtn")).isEnabled()) throw new AssertionError("Invalid auto values must disable Commit");
         model.setValueAt(2001L, 0, 0);
-        @SuppressWarnings("unchecked") List<List<Object>> original = (List<List<Object>>)field(model, "originalRows");
-        if (!original.get(0).get(0).equals(1001L)) throw new AssertionError("Auto edits must preserve the original row identity");
+        if (!model.grid().original(0, 0).toObject().equals(1001L)) throw new AssertionError("Auto edits must preserve the original row identity");
         panel.setSize(1100, 620);
         for (int pass = 0; pass < 4; pass++) layout(panel);
         if (!table.editCellAt(0, 0)) throw new AssertionError("Auto cell must open its editor");
         ((JTextField)table.getEditorComponent()).setText("2002");
         render(panel, theme + "-table-auto-cell-editing-1100", 1100, 620);
         if (!table.getCellEditor().stopCellEditing()) throw new AssertionError("Valid auto input must become a pending edit");
-        invoke(model, "addNewRow", new Class<?>[]{});
+        invoke(model, "addRow", new Class<?>[]{});
         model.setValueAt("Grace Lee", 12, 1);
         model.setValueAt(3001L, 12, 0);
         if (!((JButton)field(panel, "saveBtn")).isEnabled()) throw new AssertionError("Explicit new auto value must be valid");
@@ -1083,7 +1080,7 @@ public final class UiPreview {
         if (!nullAction.isEnabled() || defaultAction.isEnabled()) throw new AssertionError("Nullable persisted cell actions");
         nullAction.doClick(0);
         if (table.getValueAt(0, 2) != null) throw new AssertionError("Set NULL action did not update the cell");
-        invoke(model, "addNewRow", new Class<?>[]{});
+        invoke(model, "addRow", new Class<?>[]{});
         ((TableModel)model).setValueAt("inactive", 12, 3);
         prepareMenu(table, 12, 3);
         if (!defaultAction.isEnabled()) throw new AssertionError("New row default action must be available");
@@ -1255,7 +1252,7 @@ public final class UiPreview {
         render(editor, theme + "-table-1100", 1100, 620);
         Object model = field(editor, "tableModel");
         ((TableModel)model).setValueAt("Amelia Stone", 0, 1);
-        invoke(model, "addNewRow", new Class<?>[]{});
+        invoke(model, "addRow", new Class<?>[]{});
         int newRow = ((TableModel)model).getRowCount() - 1;
         ((TableModel)model).setValueAt("Grace Lee", newRow, 1);
         ((TableModel)model).setValueAt("grace@example.com", newRow, 2);
@@ -1514,7 +1511,7 @@ public final class UiPreview {
                 ((TableModel)model).setValueAt("Amelia Stone", 0, 1);
                 if (!((JButton)field(editor, "saveBtn")).isEnabled()) throw new AssertionError("Commit must be enabled for a valid edit");
                 render(editor, theme + "-table-edited-1100", 1100, 620);
-                invoke(model, "addNewRow", new Class<?>[]{});
+                invoke(model, "addRow", new Class<?>[]{});
                 ((TableModel)model).setValueAt("Grace Lee", 12, 1);
                 ((TableModel)model).setValueAt("grace@example.com", 12, 2);
                 invoke(editor, "updatePendingChangesState", new Class<?>[]{});
