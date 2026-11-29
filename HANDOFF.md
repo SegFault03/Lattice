@@ -44,8 +44,16 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 ## Decided (owner, 2026-11-27, later)
 - Table editor footer no longer repeats the banner: load (and auto-refresh), truncate, CREATE TABLE fetch and export failures return it to "Ready" (`statusReady()`); delete and commit keep their consequence lines.
 
+- R3 remaining modals (owner approved the mapping 2026-11-29; banner for the connection test failure). `ErrorBanner` is now public.
+  - SQL run refusals (Explain, Run and Roll Back, Run) go through `SqlRunActionSupport.refuse` (editor error hint; `setRefusalsForTests` collects them in platform tests). Re-run finding another dry run: warning banner in `DryRunPanel` (`showAlreadyRunning`), cleared by `showRunning`.
+  - `ConnectionDialog`: one banner above the test status (subjects `driver`, `test`; Retry / Test again). Empty JDBC URL on Test: `setErrorInfoAll` + `startTrackingValidation`. The test status line still says "Connection failed · Check the settings" (approved), which repeats the banner: open question below.
+  - `CreateTableDialog` / `AlterTableDialog`: banner in the panels' `setNotice` slot above the footer (not above the preview: the preview scrolls inside the inspector). Footer keeps only the consequence. Alter offers "Reload columns" when the refresh failed. Discard confirmations stay modal.
+  - `DatabaseEditorManager` draft conflict: WARNING balloon in the new "Lattice tables" notification group.
+  - UI tests wait for the banners instead of pressing OK ("Connection Failed", "Create table failed", "Database Operation Failed"); `mysql-connection-failure-inline.png` is no longer captured.
+  - Verified: `./gradlew test`, `platformTest` `DryRunActionsFixtureTest` (15), `javaPlatformTest` `SqlCardToolbarStateJavaFixtureTest` (11). Real-IDE `createTableOnly` run started; alter-table and the connection-dialog review path not run yet.
+
 ## Next
-- Remaining R3 error modals: dry runs (`sql/run/DryRunRunner`, 4), `ConnectionDialog` (3), `RunQueryAction`, `DatabaseEditorManager`, `CreateTableDialog`, `AlterTableDialog` (1 each).
+- Finish verifying R3: `createTableOnly`, `alterTableOnly` and the review run that covers the MySQL connection failure (`-Plattice.ui.review=true`).
 - Then milestone 0.3 data editor, starting with the T1.1 grid model spike (`ROADMAP.md`).
 
 ## Known gaps and findings
@@ -58,7 +66,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - `createTableOnly` passes end to end. Fixed: the TIMESTAMP/DECIMAL "combo selection" flake (helper waits for the popup, retries a miss) and the preview assertion, which now expects a longer statement to scroll (owner decision 2026-11-27: Composer height unchanged; preview opens at the top and shows at least three lines). `verifyMutationRefresh` ran: explorer create, truncate and drop table complete with no modal and the tree and open grid refresh. The explorer success line itself was not captured (the refresh replaces it by design).
 
 ## Open questions
-See `ROADMAP.md` → Open questions (Settings Sync roaming, minimum IDE, licensing).
+- Connection dialog: replace "Connection failed · Check the settings" under the banner with a consequence line (per `DESIGN.md`), or keep it?
+- See `ROADMAP.md` → Open questions (Settings Sync roaming, minimum IDE, licensing).
 
 ## Notes for the next session
 - Gradle in cloud sessions: Maven Central answers 429. `~/.gradle/init.d/mirror.gradle.kts` (from `docs/CLOUD_BUILDS.md`) must exist; `--offline` works once caches are warm. Unit tests: `./gradlew test`.
