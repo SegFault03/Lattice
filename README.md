@@ -17,7 +17,7 @@ Lattice is in alpha; the current release is **0.2.0-alpha**. Expect changes betw
 - SQL console with results, history, row limits, timeouts and cancellation.
 - SQL editor for `.sql` files and SQL in Java and Kotlin strings: dialect highlighting, completion, hover, validation, Send to Console with parameter values, Explain and Run and Roll Back ([details](docs/SQL_EDITOR.md)).
 - Value Workspace for formatted/raw inspection, column details, editing and explicit change staging.
-- Editable table grids with pagination, filtering, batch saves, explicit NULL/default values and draft recovery.
+- Editable table grids with pagination, filtering, header sort, multi-row selection and staged deletes, copy as TSV/CSV/Markdown/JSON/SQL, multi-cell paste, find on the page, filter from a cell, undo/redo of staged edits, a record view for wide rows, explicit NULL/default values and draft recovery ([details](docs/TABLE_EDITOR.md)).
 - Create/alter table dialogs with a full SQL preview, batched changes and recovery after partial DDL failures.
 - CSV, JSON, SQL INSERT and CREATE TABLE exports. CSV writes SQL NULL as an empty field and an empty string as `""`.
 - Bundled, checksum-verified downloadable and local JAR drivers, with cached driver reuse.
@@ -125,7 +125,9 @@ Generated MySQL URLs request TLS when the server offers it (`sslMode=PREFERRED`)
 
 ## Inspect and edit data
 
-Select a table cell and click **Inspect** (Alt+Enter) to open its value and column details. Click a column header for its definition. The inspector follows selection while viewing and stays on the current cell while editing. Structured values offer formatted/raw views; Copy appears inside the value box on hover and copies raw text.
+The [table editor guide](docs/TABLE_EDITOR.md) covers sorting, selection, copy and paste, find, filters from a cell, undo and the record view. Select a row and press Shift+Enter (**Show Record**) to see every field of it in the side panel's **Record** tab.
+
+Select a table cell and click **Inspect** (Alt+Enter) to open its value and column details in the **Cell** tab. Click a column header for its definition. The inspector follows selection while viewing and stays on the current cell while editing. Structured values offer formatted/raw views; Copy appears inside the value box on hover and copies raw text.
 
 Choose **Edit value**, then change the text or choose **Set default** or **Set NULL**. **Stage change** adds the draft to the grid's pending batch; **Commit** saves that batch to the database. An empty string is entered as text and differs from NULL or a database default. After staging, **Revert** restores the original value. Cancel discards the current inspector edit; X or Escape cancels it and closes the inspector. Closing the table tab preserves unconfirmed text for recovery, without staging or committing it. Recovered text stays available while metadata loads; staging requires an editable column and valid row identity.
 

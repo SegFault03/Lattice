@@ -1,0 +1,168 @@
+# Testing the table editor (milestone 0.3)
+
+How to validate every table editor change of milestone 0.3 in `ROADMAP.md` (T1.1–T1.7 and T1.13): what the
+automated suites cover, how to render the screens without an IDE, and a manual checklist for a real IDE with the
+expected result of each step. The feature reference is [Table editor](../TABLE_EDITOR.md).
+
+Run the automated checks first; run the manual checklist before a release and after any change to the grid, its
+menus, the inspector side panel or the editor's keyboard handling.
+
+## 1. Automated checks
+
+```sh
+./gradlew test                                   # unit and UI-component tests
+python -m unittest discover -s scripts/tests -v  # tooling and workflow policy
+python scripts/ui-preview.py --checks-only       # headless layout checks of the production screens
+```
+
+| Feature | Covered by | What it guards |
+|---|---|---|
+| T1.1 grid model | `grid/GridModelTest` | Staging, equivalent values unstaging, commit plan keys, rows moving under staged changes |
+| T1.2 header sort | `grid/SortOrderTest` | ORDER BY parse and format, the click cycle, Alt adding a level |
+| T1.3 bulk edit | `grid/GridModelTest` | Staged deletes in the commit plan and drafts |
+| T1.4 copy and paste | `grid/GridClipboardTest` | Every copy format, quoting, NULL vs empty string, clipboard parsing, paste mapping and skip counts |
+| T1.5 find and quick filter | `grid/GridFindTest` | Shown-text matching, NULL-safe Filter/Exclude conditions, grouping with existing WHERE, LIKE escaping |
+| T1.6 undo and redo | `grid/GridModelTest` (`undoAndRedo…`) | Steps, grouping, no-op edits, redo dropped by a new step, history cleared on reload |
+| T1.7 record view | `ui/RecordPanelTest` | Staging from a field, following the selection, NULL markers, field filter |
+| T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
+
+Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
+the grid, the find bar and the side panel, and every theme other than the headless light render. The manual
+checklist covers those.
+
+## 2. Headless renders (no IDE)
+
+`python scripts/ui-preview.py` paints the production table editor with a fixture and writes
+`build/ui-preview/index.html`; pass `--all-previews` for light and dark. See [UI previews](../UI_PREVIEW.md).
+Real-IDE captures of the grid run with `-Plattice.ui.review=true -Plattice.ui.cellDetailsOnly=true` through
+`scripts/linux/capture-intellij-ui.sh` (header sort, row gutter, bulk delete marks, Revert).
+
+## 3. Manual checklist in a real IDE
+
+### Setup
+
+1. Build and install the plugin: `python scripts/dev-deploy.py` (or `./gradlew runIde` for a sandbox IDE).
+2. In Lattice, add an **H2** connection to a file database you can throw away, with
+   `DATABASE_TO_LOWER=TRUE` so names stay lower case as this guide spells them, for example
+   `jdbc:h2:~/lattice-test/fixture;DATABASE_TO_LOWER=TRUE`. Never use real data.
+3. Right-click the connection, **Run SQL script…**, choose
+   [`table-editor-fixture.sql`](table-editor-fixture.sql), **Execute**. It (re)creates schema `shop` with
+   `customers` (12 rows, 15 columns), `orders` (250 rows), `event_log` (no primary key), `statuses` and the view
+   `active_customers`.
+4. Open `shop.customers`. Leave the page size at 100 unless a step says otherwise.
+
+Repeat the checklist once in a light theme and once in a dark theme; repeat section 3.1 and 3.6 once at
+**Settings > Appearance > Zoom 200%** (or font size doubled). Record each step as passed or failed with the
+IDE version, OS and theme.
+
+### 3.1 Grid basics (T1.1, T1.13)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Open `customers`. | 12 rows, 15 columns, row numbers 1–12 in the gutter. NULL cells read *NULL* in italics. Footer shows the row count and timing. |
+| 2 | Edit `name` of 1002 to `Liam C.` and press Enter. | Cell turns light blue (modified). Footer: "1 pending change · Commit to save". Commit enables. |
+| 3 | Edit it back to `Liam Chen`. | The cell is no longer marked; Commit disables. |
+| 4 | Type `abc` into `balance` of 1003. | Cell turns red with a red border; footer "1 invalid cell · Fix before committing" and the message below it. Commit stays disabled. Revert Selected on it clears the error. |
+| 5 | Type `status = ` (incomplete) in WHERE, press Enter. | A banner above the grid shows the driver's error with Details; the footer adds only a consequence or returns to Ready. No modal dialog. Clear the WHERE. |
+| 6 | Click **+**. | A green new row with `(Auto)` id, `(Default)` status/balance/created_at; name and country invalid until filled. |
+
+### 3.2 Header sort (T1.2)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Click the arrow at the right edge of the `balance` header. | ORDER BY becomes `balance ASC` (quoted as the database needs) and the page reloads ascending; an up arrow marks the header. |
+| 2 | Click it again, then again. | Descending (down arrow), then off (ORDER BY empty). |
+| 3 | Sort by `balance`, then Alt+click the `name` arrow. | Two levels; headers show 1 and 2; ORDER BY lists both. |
+| 4 | Click elsewhere on a header. | The column is selected (not sorted). |
+| 5 | Stage an edit, then click a sort arrow. | Nothing reloads; footer says "Commit or revert to sort". |
+| 6 | Header right-click menu. | Sort Ascending, Sort Descending, Add to Sort, Clear Sort, Inspect Column; Add to Sort is disabled with no current sort. |
+
+### 3.3 Selection, bulk edit and deletes (T1.3)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Drag over rows 2–4 in the gutter. | Whole rows selected; gutter numbers highlighted. Shift and Ctrl clicks in the gutter extend as in the grid. |
+| 2 | Select `email` of rows 2–4, right-click, **Set to NULL**. | All three become *NULL*; 1004 was already NULL so 2 cells are modified. |
+| 3 | Select rows 5–6, **Delete Rows**. | Rows stay visible, struck through on a red tint; footer counts "2 rows to delete". |
+| 4 | **Revert Selected** on one of them. | That row is no longer marked. |
+| 5 | **Commit**. | One confirmation names the deleted keys and the edits; after confirming, a success footer and a reload. |
+| 6 | Select a cell in `created_at` of a saved row, right-click. | **Use database default** is enabled only where the column declares a default (not on `id`). |
+
+### 3.4 Copy and paste (T1.4)
+
+Use a text editor or spreadsheet to inspect and prepare clipboard contents.
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Select `id`, `name`, `email` for rows 1002–1004, Ctrl+C, paste into a text editor. | Three tab-separated lines, no header; 1004's email is an empty field. |
+| 2 | Right-click, **Copy As > Markdown Table**. | A table with a header row and `NULL` for 1004's email. |
+| 3 | **Copy As > JSON**, with **Include Column Names** on, then off. | Objects keyed by column, then arrays; NULL as `null`. The toggle stays as set after reopening the menu and the IDE. |
+| 4 | **Copy As > SQL INSERT**, then **SQL UPDATE**. | One statement per row; UPDATE sets the non-key columns and matches `WHERE id = …` on the loaded key; NULL as `NULL`. |
+| 5 | Open `event_log`, select a cell, **Copy As**. | **SQL UPDATE** is disabled, with a tooltip about the missing primary key. |
+| 6 | Copy 4 lines × 3 tab-separated values (`a@example.org⇥active⇥1.00`, …) from a text editor. Select `email` of 1010 in `customers`, Ctrl+V. | Rows 1010–1012 take the values (modified), the 4th row is skipped; footer "Pasted 9 cells · 1 clipboard row skipped: past the last row · Commit to save". Pasted cells flash an accent tint that fades in under a second. |
+| 7 | Paste the same clipboard starting at `balance` of 1001, then starting at `preferences` of 1001. | First paste: `balance_cents` (generated) is skipped and counted as read-only. Second: the third field of each line has no column left and is counted as past the last column. |
+| 8 | Ctrl+Shift+V with the grid focused. | Four new green rows with the values in the selected columns; the IDE's Paste from History does not open. |
+| 9 | Copy one word, select 3 cells, Ctrl+V. | All three cells take the word. |
+| 10 | Copy `"x"` (a quoted empty CSV field over two lines, e.g. `a,""` and `b,`) and paste into two text columns. | The quoted field pastes as an empty string, the bare empty field as NULL (where the column allows NULL). |
+| 11 | Open `active_customers` (a view). | Paste and Paste as New Rows are disabled. |
+
+### 3.5 Find and quick filter (T1.5)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Click a cell, Ctrl+F (Cmd+F), type `li`. | A bar under the filters; matches highlighted in the editor's search colour; "N of M · this page". The WHERE field keeps its own text. |
+| 2 | Press Enter repeatedly, then Shift+Enter. | Selection steps through matches in reading order and wraps; the count follows. |
+| 3 | Tick **Match case**, type `Li`. | Only case-exact matches. |
+| 4 | Tick **Matching rows only**. | Other rows on the page hide; gutter numbers keep the real row numbers (gaps). Stage an edit on a visible row so it no longer matches: it stays visible. |
+| 5 | Type `zz`, then click **Search all rows with WHERE**. | First: the field turns red, "No matches on this page", and the link appears. Then: WHERE gets `(LOWER(name) LIKE '%zz%' ESCAPE '!' OR …)` over the text columns (identifiers quoted as the database needs) and the page reloads. |
+| 6 | Escape in the bar. | Bar closes, highlights and the row filter clear, focus returns to the grid. |
+| 7 | Right-click `status` of 1005 (`inactive`). | **Filter: status = 'inactive'** and **Exclude: status <> 'inactive'** (identifiers quoted as the database needs; status is NOT NULL, so no IS NULL part). |
+| 8 | Choose **Filter**. | WHERE shows the condition and the page reloads with 1 row. |
+| 9 | With that WHERE in place, right-click `email` and choose **Exclude**. | WHERE becomes `(status = 'inactive') AND (email <> '…' OR email IS NULL)`. |
+| 10 | Right-click 1004's NULL `email`. | **Filter: … IS NULL** / **Exclude: … IS NOT NULL**. |
+| 11 | Open `orders` (250 rows, page 1 of 3), Ctrl+F `order 2`. | Only page 1 is searched; the count says "this page". |
+| 12 | Stage an edit, then try Filter. | Items are disabled with "Commit or revert to filter". |
+
+### 3.6 Undo and redo (T1.6)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Set NULL on 3 emails, paste 3×3 cells, delete one row. | Three staged steps. |
+| 2 | Right-click a cell. | **Undo Delete 1 Row** (named), **Undo To** listing the three steps newest first, **Redo** disabled. |
+| 3 | Ctrl+Z with the grid focused. | The delete is undone; that row is selected and briefly tinted; footer "Undid Delete 1 Row · Ctrl+Shift+Z redoes" (your keymap's shortcut). |
+| 4 | Ctrl+Shift+Z. | The row is marked again; footer "Redid Delete 1 Row". |
+| 5 | **Undo To > Set NULL on 3 Cells**. | All three steps are undone; the grid has no pending changes. |
+| 6 | Edit a cell and, while the cell editor is open, press Ctrl+Z. | The text in the cell editor is undone, not a grid step. |
+| 7 | Stage something, then **Commit** (or Revert, or change page). | Undo is disabled afterwards: history is cleared. |
+| 8 | With nothing staged, Ctrl+Z. | Footer "Nothing to undo"; no file or IDE action is undone. |
+
+### 3.7 Record view (T1.7)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Select 1005, Shift+Enter. | The side panel opens on the **Record** tab: "Record 5 of 12", every column with its type (`id` marked key, `status` foreign key). The grid row stays selected. |
+| 2 | Alt+Down, Alt+Up (and the arrow buttons). | The record and the grid selection move together; the arrows disable at the first and last row. |
+| 3 | Type `at` in **Filter fields**. | Only `status`, `created_at`, `updated_at`. Clear it. |
+| 4 | Change `balance` to `12.00`, press Enter. | The field and the grid cell turn light blue; footer counts the pending change; Undo names "Edit balance". |
+| 5 | Change `city`, then press Escape. | The original text returns; nothing is staged. |
+| 6 | Look at `notes` (long text) and `avatar` (binary). | Read-only previews with **Open in Cell**, which switches to the Cell tab on that column. |
+| 7 | `balance_cents`. | Read-only (generated). |
+| 8 | Click **+**, Shift+Enter. | "New row"; `id` shows *(Auto)*, `status` and `balance` *(Default)*, NULLs italic; required `name` and `country` are red. |
+| 9 | Alt+Enter. | Switches to the **Cell** tab for the selected cell. Escape closes the panel from either tab. |
+| 10 | Drag the panel's left edge. | Both tabs share the width. |
+| 11 | Open `active_customers`. | Record fields are read-only. |
+
+### 3.8 Cross-cutting
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Close the editor tab with staged changes, reopen the table. | The draft is restored (edits, new rows, delete marks); undo history starts empty. |
+| 2 | Run a long reload (large page size on `orders`) and try to edit, paste, undo or filter while it loads. | Actions are disabled until the load finishes. |
+| 3 | Use a screen reader or check accessible names (find bar, record fields, row numbers). | Each control has a name; no state is shown by colour alone (NULL, (Default), counts and banners have text). |
+| 4 | Repeat 3.4 #6 and 3.6 #3 with a different keymap (e.g. macOS or Emacs). | Copy, Paste, Undo and Redo follow the keymap; Paste as New Rows, Find, Record and Alt+Up/Down keep their fixed keys. |
+
+## 4. Reporting
+
+For a failure, note the checklist number, IDE version, OS, theme, zoom and keymap, and attach the IDE log
+(**Help > Show Log**) and a screenshot. Report through **Report to Lattice on GitHub** from the error dialog when
+one appears, or [Issue reporting](../ISSUE.md). Screenshots can contain data: use only the fixture.

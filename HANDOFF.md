@@ -42,6 +42,14 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 ## Next
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
+## CI and debug builds
+- Push CI failures were all HTTP 429 from Maven Central on the first dependency fetch (non-default branches get no Gradle cache restore). Every Gradle job now runs `python scripts/install-gradle-mirror.py` after `setup-gradle` (policy test in `test_ci_workflow.py`); the init script is tracked at `scripts/gradle/central-mirror.init.gradle.kts` and shared with `cloud-setup.sh`. `release.yml` still resolves from Central directly (not changed: release provenance).
+- `SegFault03/lattice-debug-builds`: change committed locally on branch `claude/safe-debug-builds` (`/home/user/lattice-debug-builds`), not pushed (the push was blocked in the session; needs the owner's approval). It splits build (read-only) from publish (write, runs no source code, verifies the ZIP's SHA-256), installs the mirror before Gradle (source installer or vendored copy), and makes re-runs replace the existing release's ZIP instead of failing on the duplicate tag.
+- actionlint was not run in the session (install blocked); YAML parsed and `bash -n` passed on every run block.
+
+## Testing guides
+- Feature reference: `docs/TABLE_EDITOR.md`. Testing guide for milestone 0.3: `docs/testing/TABLE_EDITOR_TESTING.md` with the H2 fixture `docs/testing/table-editor-fixture.sql` (needs `DATABASE_TO_LOWER=TRUE` in the URL; verified with H2 2.5.252). Update both when a table editor feature changes.
+
 ## Known gaps and findings
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
 - The row-state renderer still draws a 2 px coloured left bar for modified and new cells, which `DESIGN.md` bans ("colored bars along one side of a row"); deletion marks use a tint instead. Candidate refine pass.
