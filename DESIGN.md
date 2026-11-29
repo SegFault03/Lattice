@@ -90,6 +90,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: welcome as home (R7), https://claude.ai/artifact/SzpE9pCdFyDxAyewLuDbnK (chosen 04 Explorer home; concept code deleted after accept).
 - Concept artifacts: table sort (T1.2), https://claude.ai/artifact/RiNNUrMkYxzC7XcDv8GtPc (chosen A Arrow in the header; concept code deleted after accept).
 - Concept artifacts: bulk edit (T1.3), https://claude.ai/artifact/4e74NxHjV9wbCjaupBuEuY (chosen B Deletes wait for Commit with C's row gutter; concept code deleted after accept).
+- Concept artifacts: copy and paste (T1.4), https://claude.ai/artifact/MkX2QFzc2b9MSha4oP2vTq (round 1, awaiting the owner's pick; study in `design/table-copy/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.

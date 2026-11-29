@@ -32,10 +32,11 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
-- T1.4: copy as TSV, CSV, Markdown, JSON, SQL INSERT/UPDATE; paste multi-cell from the clipboard into staged edits. UI work: research and concepts first.
+- T1.4 (in progress): research done (`.temp/research/t1.4-copy-paste.md`, not tracked: DataGrip extractors, DBeaver Advanced Copy/Paste, TablePlus, Beekeeper, pgAdmin, Excel, Google Sheets; Postico docs had nothing). Concepts round 1 published: https://claude.ai/artifact/MkX2QFzc2b9MSha4oP2vTq (A Copy As menu, B one copy format, C preview popups, radical). Recommended: A as the base plus C's paste popup only on shape mismatch plus B's paste tint (accent 22%, hold 200 ms, fade 400 ms). Waiting for the owner's pick; build nothing before it. Study: `design/table-copy/` (`python3 design/table-copy/render.py`; frames in `.temp/concepts/table-copy/raw/`, viewer `index.html` there).
 - Then the rest of milestone 0.3 in `ROADMAP.md` order (T1.5 find in grid, T1.6 undo/redo builds on the immutable `ChangeSet`).
 
 ## Known gaps and findings
+- At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
 - The row-state renderer still draws a 2 px coloured left bar for modified and new cells, which `DESIGN.md` bans ("colored bars along one side of a row"); deletion marks use a tint instead. Candidate refine pass.
 - Headless renders painted with `printAll` show no table selection (JTable paints none while printing); the README previews have the same limit.
 - Page, sort and filter state still live in `TableDataEditorPanel`; nothing so far needed them in the grid.
@@ -49,6 +50,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 
 ## Notes for the next session
 - Gradle in cloud sessions: Maven Central answers 429. `~/.gradle/init.d/mirror.gradle.kts` (from `docs/CLOUD_BUILDS.md`) must exist. Unit tests: `./gradlew test`. Platform fixtures: `./gradlew platformTest` and `javaPlatformTest` (Java fixtures run only there).
+- `design/table-copy/render.py` needs the same five jars; a 404 from repo.maven.apache.org means pre-fetch them as below.
 - Headless previews (`python scripts/ui-preview.py`) download five jars from Central; if that 429s, pre-fetch them from `https://maven-central.storage-download.googleapis.com/maven2` into `~/.cache/lattice-development/` (`tools/junit/junit-4.13.2.jar`, `tools/junit/hamcrest-core-1.3.jar`, `tools/flatlaf/flatlaf-3.8.jar`, `jdbc/hsqldb/hsqldb-2.7.4.jar`, `jdbc/mysql/mysql-connector-j-26.10.0.jar`). The preview harness drives the grid by reflection (`tableModel` → `GridTableModel`: `load`, `addRow`, `refreshColumns`); update it with model renames.
 - Tracked images: render on IntelliJ 2026.2.3 (`scripts/dependencies.py` `Dependencies.ide(version='2026.2.3')`, `java(major=25)`, `org.gradle.java.installations.paths=<jdk-25>` in `~/.gradle/gradle.properties`), then `python scripts/ui-preview.py --ide-home <idea-2026.2.3> --java-home <jdk-25>`. Commit only images whose screens changed.
 - Real-IDE captures: `LATTICE_UI_MAVEN_REPOSITORY="$PWD/build/ui-test-maven/repository" ./scripts/linux/capture-intellij-ui.sh -Plattice.ui.output=$PWD/.temp/reviews/<name> -Plattice.ui.theme=ExperimentalLight` plus a focused flag. `createTableOnly`, `alterTableOnly`, `cellDetailsOnly`, `sqlEditorOnly` and `sqlScriptOnly` need `-Plattice.ui.review=true`. Focused runs: `LATTICE_UI_SKIP_REMOTE_DOWNLOADS=true`. The full review run downloads drivers: set `LATTICE_UI_MAVEN_CENTRAL=https://maven-central.storage-download.googleapis.com/maven2` instead. Create `.temp/` before redirecting logs into it. Failure screenshots and the UI hierarchy land in `out/ide-tests/.../log/`.
