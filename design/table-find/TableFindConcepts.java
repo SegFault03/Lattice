@@ -59,14 +59,17 @@ public final class TableFindConcepts {
             SwingUtilities.invokeAndWait(() -> {
                 try {
                     List<String> defaults = List.of("a-01-find", "b-01-filter-rows", "c-01-speed");
-                    if (dark) { for (String name : defaults) frame(name, t); return; }
+                    if (dark) { for (String name : defaults) frame(name, t); built("f-01-find", t); built("f-04-menu", t); return; }
                     for (String name : List.of("00-baseline-menu", "a-01-find", "a-02-matching-only", "a-03-no-match", "a-04-menu", "a-05-filtered",
                             "b-01-filter-rows", "b-02-whole-table", "b-03-menu", "b-04-filtered",
                             "c-01-speed", "c-02-no-match", "c-03-menu", "c-04-filtered", "c-05-exclude-null"))
                         frame(name, t);
+                    for (String name : List.of("f-01-find", "f-02-matching-only", "f-03-no-match", "f-04-menu", "f-05-filtered", "f-06-menu-null"))
+                        built(name, t);
                     doubleFonts();
                     fontTwo = true;
                     for (String name : defaults) frame(name + "-font2", t);
+                    built("f-01-find-font2", t);
                 } catch (Exception failure) { throw new RuntimeException(failure); }
             });
             System.exit(0);
@@ -192,6 +195,50 @@ public final class TableFindConcepts {
                 highlight(label, String.valueOf(value), q, !step.startsWith("c") && row == currentRow && column == 2);
             return cell;
         });
+        render(panel, table, select, overlays, name + "-" + theme);
+    }
+
+    /** The production build (concept A): the real find bar, highlights, row filter and quick filter items. */
+    private static void built(String name, String theme) throws Exception {
+        String step = name.replace("-font2", "");
+        TableDataEditorPanel panel = (TableDataEditorPanel) invokeStatic(Class.forName("UiPreview"), "table", false);
+        GridTableModel model = (GridTableModel) field(panel, "tableModel");
+        JTable table = (JTable) field(panel, "dataTable");
+        if (fontTwo) table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + JBUI.scale(8));
+        ((JComponent) table).putClientProperty(com.intellij.ui.render.RenderingUtil.ALWAYS_PAINT_SELECTION_AS_FOCUSED, true);
+        table.setSelectionBackground(JBUI.CurrentTheme.Table.Selection.background(true));
+        table.setSelectionForeground(JBUI.CurrentTheme.Table.Selection.foreground(true));
+        Object bar = field(panel, "findBar");
+        List<Overlay> overlays = new ArrayList<>();
+        Runnable select = () -> { };
+        if (step.startsWith("f-0") && List.of("f-01-find", "f-02-matching-only", "f-03-no-match").contains(step)) {
+            Method open = bar.getClass().getDeclaredMethod("open"); open.setAccessible(true); open.invoke(bar);
+            if (step.equals("f-02-matching-only")) ((JCheckBox) field(bar, "matchingOnly")).doClick();
+            SearchTextField input = (SearchTextField) field(bar, "input");
+            input.setText(step.equals("f-03-no-match") ? "zz" : QUERY);
+            Method refresh = bar.getClass().getDeclaredMethod("refresh"); refresh.setAccessible(true);
+            select = () -> { try { refresh.invoke(bar); if (!step.equals("f-03-no-match")) ((JButton) ((Container) bar).getComponent(3)).doClick(); } catch (Exception e) { throw new RuntimeException(e); } };
+        } else if (step.startsWith("f-04-menu") || step.equals("f-06-menu-null")) {
+            int column = step.equals("f-06-menu-null") ? 2 : STATUS, row = step.equals("f-06-menu-null") ? 3 : OLIVIA;
+            table.changeSelection(row, column, false, false);
+            JPopupMenu menu = table.getComponentPopupMenu();
+            // Headless AWT has no pointer, so the menu's own listener cannot run; update its items as it would.
+            Method items = panel.getClass().getDeclaredMethod("updateQuickFilterItems", JMenuItem.class, JMenuItem.class); items.setAccessible(true);
+            items.invoke(panel, menu.getComponent(5), menu.getComponent(6));
+            ((JMenuItem) menu.getComponent(5)).setArmed(true);
+            overlays.add(new Overlay(menu, Anchor.STATUS_CELL, 0, 0));
+            select = () -> table.changeSelection(row, column, false, false);
+        } else if (step.equals("f-05-filtered")) {
+            table.changeSelection(OLIVIA, STATUS, false, false);
+            Method quick = panel.getClass().getDeclaredMethod("quickFilter", boolean.class); quick.setAccessible(true);
+            quick.invoke(panel, false);
+            // The preview task service runs no query; load the row the WHERE returns.
+            List<List<Object>> rows = new ArrayList<>(model.grid().currentRows());
+            reload(model, rows.stream().filter(r -> "inactive".equals(r.get(STATUS))).toList());
+            Method ready = panel.getClass().getDeclaredMethod("setReadRunning", boolean.class); ready.setAccessible(true); ready.invoke(panel, false);
+            DatabaseUi.status((JLabel) field(panel, "statusLabel"), "1 row · 9 ms · Filtered by status", DatabaseUi.Tone.NORMAL);
+            select = () -> table.changeSelection(0, STATUS, false, false);
+        }
         render(panel, table, select, overlays, name + "-" + theme);
     }
 

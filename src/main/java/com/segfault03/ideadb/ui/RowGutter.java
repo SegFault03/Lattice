@@ -25,7 +25,7 @@ final class RowGutter extends JBTable {
 
     RowGutter(JTable grid, GridTableModel rows, IntSupplier offset) {
         super(new AbstractTableModel() {
-            @Override public int getRowCount() { return rows.getRowCount(); }
+            @Override public int getRowCount() { return grid.getRowCount(); }
             @Override public int getColumnCount() { return 1; }
             @Override public Object getValueAt(int row, int column) { return row; }
         });
@@ -33,6 +33,8 @@ final class RowGutter extends JBTable {
         this.rows = rows;
         this.offset = offset;
         rows.addTableModelListener(event -> ((AbstractTableModel) getModel()).fireTableDataChanged());
+        // The find bar's Matching rows only hides rows: the gutter follows the grid's visible rows.
+        if (grid.getRowSorter() != null) grid.getRowSorter().addRowSorterListener(event -> ((AbstractTableModel) getModel()).fireTableDataChanged());
         grid.getSelectionModel().addListSelectionListener(event -> repaint());
         grid.getColumnModel().getSelectionModel().addListSelectionListener(event -> repaint());
         setRowHeight(grid.getRowHeight());
@@ -62,13 +64,14 @@ final class RowGutter extends JBTable {
 
     private Component cell(int row) {
         boolean whole = grid.getColumnCount() > 0 && grid.getSelectedColumnCount() == grid.getColumnCount() && grid.isRowSelected(row);
-        JBLabel label = new JBLabel(String.valueOf(offset.getAsInt() + row + 1), SwingConstants.RIGHT);
+        int modelRow = row < grid.getRowCount() ? grid.convertRowIndexToModel(row) : row;
+        JBLabel label = new JBLabel(String.valueOf(offset.getAsInt() + modelRow + 1), SwingConstants.RIGHT);
         label.setOpaque(true);
         label.setBorder(JBUI.Borders.empty(0, 6, 0, 10));
         label.setFont(grid.getFont());
         label.setBackground(whole ? grid.getSelectionBackground() : grid.getTableHeader().getBackground());
         label.setForeground(whole ? grid.getSelectionForeground() : UIManager.getColor("Label.disabledForeground"));
-        if (rows.grid().isDeleted(row)) label.setFont(label.getFont().deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON)));
+        if (rows.grid().isDeleted(modelRow)) label.setFont(label.getFont().deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON)));
         return label;
     }
 

@@ -90,6 +90,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private DatabaseTable dataTable;
     private GridTableModel tableModel;
     private GridClipboardActions clipboard;
+    private GridFindBar findBar;
     private final com.intellij.openapi.Disposable clipboardShortcuts = com.intellij.openapi.util.Disposer.newDisposable("Lattice table clipboard");
     private WrappingLabel validationDetails;
     private CellDetailsPanel cellDetails;
@@ -315,12 +316,27 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         heading.add(toolbar, BorderLayout.NORTH);
         heading.add(filters, BorderLayout.CENTER);
         banner = new ErrorBanner(project, new Insets(8, 12, 8, 12));
-        heading.add(banner, BorderLayout.SOUTH);
+        JPanel belowFilters = new JPanel(new BorderLayout());
+        belowFilters.setOpaque(false);
+        belowFilters.add(banner, BorderLayout.NORTH);
+        heading.add(belowFilters, BorderLayout.SOUTH);
         tableWorkspace.add(heading, BorderLayout.NORTH);
 
         tableModel = new GridTableModel(new GridModel(config.getType(), tableMetadata::getColumn),
                 () -> !isBusy() && !disposed && !tableMetadata.isView(), this::updatePendingChangesState);
         dataTable = new DatabaseTable(tableModel);
+        // Sorting is server side (ORDER BY); the sorter only hides rows for the find bar's Matching rows only.
+        javax.swing.table.TableRowSorter<javax.swing.table.TableModel> rowFilter = new javax.swing.table.TableRowSorter<>(tableModel) {
+            @Override public boolean isSortable(int column) { return false; }
+        };
+        dataTable.setRowSorter(rowFilter);
+        findBar = new GridFindBar(dataTable, tableModel, rowFilter, this::searchAllRows);
+        belowFilters.add(findBar, BorderLayout.SOUTH);
+        KeyStroke find = KeyStroke.getKeyStroke(KeyEvent.VK_F, com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(find, "lattice.find");
+        dataTable.getActionMap().put("lattice.find", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { if (finishGridCellEditing()) findBar.open(); }
+        });
         dataTable.putClientProperty("lattice.showColumnIcons", Boolean.TRUE);
         dataTable.setCellSelectionEnabled(true);
         dataTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
@@ -368,6 +384,13 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         cellMenu.add(deleteItem);
         clipboard.install(cellMenu);
         cellMenu.insert(new JPopupMenu.Separator(), 4);
+        JMenuItem filterItem = new JMenuItem("Filter", AllIcons.General.Filter);
+        filterItem.addActionListener(event -> quickFilter(false));
+        JMenuItem excludeItem = new JMenuItem("Exclude");
+        excludeItem.addActionListener(event -> quickFilter(true));
+        cellMenu.insert(filterItem, 5);
+        cellMenu.insert(excludeItem, 6);
+        cellMenu.insert(new JPopupMenu.Separator(), 7);
         dataTable.setComponentPopupMenu(cellMenu);
         dataTable.addMouseListener(new MouseAdapter() {
             private void selectPopupCell(MouseEvent event) {
@@ -400,6 +423,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 List<int[]> cells = selectedCells();
                 nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
                 clipboard.updateMenu();
+                updateQuickFilterItems(filterItem, excludeItem);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(editable && delRowBtn.isEnabled());
                 defaultBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canUseDefault(cell[0], cell[1])));
@@ -1340,6 +1364,71 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     }
 
     private boolean isBusy() { return mutationRunning || readRunning; }
+
+    /** Names the exact condition each item adds to WHERE, for the selected cell. */
+    private void updateQuickFilterItems(JMenuItem filterItem, JMenuItem excludeItem) {
+        for (boolean exclude : new boolean[]{false, true}) {
+            JMenuItem item = exclude ? excludeItem : filterItem;
+            String condition = quickFilterCondition(exclude);
+            item.setText((exclude ? "Exclude: " : "Filter: ") + (condition == null ? "this value" : abbreviate(condition)));
+            item.setEnabled(condition != null && canSort());
+            item.setToolTipText(condition == null ? "Not available for new rows, defaults and truncated values"
+                    : !canSort() ? "Commit or revert to filter" : "Add " + condition + " to WHERE and reload");
+        }
+    }
+
+    /** The selected cell's quick filter, or null where it has no value to filter by (new row, DEFAULT, truncated). */
+    private String quickFilterCondition(boolean exclude) {
+        int viewRow = dataTable.getSelectionModel().getLeadSelectionIndex(), viewColumn = dataTable.getColumnModel().getSelectionModel().getLeadSelectionIndex();
+        if (viewRow < 0 || viewColumn < 0 || viewRow >= dataTable.getRowCount() || viewColumn >= dataTable.getColumnCount()) return null;
+        int row = dataTable.convertRowIndexToModel(viewRow), column = dataTable.convertColumnIndexToModel(viewColumn);
+        GridModel grid = tableModel.grid();
+        Object value = tableModel.getValueAt(row, column);
+        if (grid.isNew(row) || value == RowDefaults.Value.USE_DEFAULT || value instanceof TruncatedValue) return null;
+        ColumnMetadata metadata = grid.columnMetadata(column);
+        String literal = value == null ? null : readableLiteral(value, grid.types().get(column));
+        return com.segfault03.ideadb.grid.GridFind.quickFilter(DdlService.quoteIdentifier(config, grid.column(column)), literal, exclude,
+                metadata == null || metadata.isNullable());
+    }
+
+    /** Adds the selected cell's condition to WHERE, the one source of truth, and reloads from the first page. */
+    private void quickFilter(boolean exclude) {
+        String condition = quickFilterCondition(exclude);
+        if (condition == null) return;
+        if (!canSort()) { DatabaseUi.status(statusLabel, "Commit or revert to filter", DatabaseUi.Tone.WARNING); return; }
+        whereInput.setText(com.segfault03.ideadb.grid.GridFind.and(whereInput.text(), condition));
+        loadData(1, pageSize);
+    }
+
+    /** The find bar's fallback: the query as a WHERE over the text columns, added to the current WHERE text. */
+    private void searchAllRows(String query, boolean matchCase) {
+        if (!canSort()) { DatabaseUi.status(statusLabel, "Commit or revert to search all rows", DatabaseUi.Tone.WARNING); return; }
+        GridModel grid = tableModel.grid();
+        List<String> text = new ArrayList<>();
+        for (int column = 0; column < grid.columnCount(); column++) {
+            ColumnMetadata metadata = grid.columnMetadata(column);
+            if (metadata != null && TEXT_TYPES.contains(metadata.getDataType())) text.add(grid.column(column));
+        }
+        if (text.isEmpty()) { DatabaseUi.status(statusLabel, "No text columns to search", DatabaseUi.Tone.WARNING); return; }
+        whereInput.setText(com.segfault03.ideadb.grid.GridFind.and(whereInput.text(), com.segfault03.ideadb.grid.GridFind.searchAll(
+                text, query, matchCase, name -> DdlService.quoteIdentifier(config, name), value -> readableLiteral(value, "VARCHAR"))));
+        loadData(1, pageSize);
+    }
+
+    private static final Set<Integer> TEXT_TYPES = Set.of(java.sql.Types.CHAR, java.sql.Types.VARCHAR, java.sql.Types.LONGVARCHAR,
+            java.sql.Types.NCHAR, java.sql.Types.NVARCHAR, java.sql.Types.LONGNVARCHAR, java.sql.Types.CLOB, java.sql.Types.NCLOB);
+
+    /**
+     * A literal for WHERE text the user reads and edits: plain strings as '…' (safe on every supported database when they
+     * hold no backslash or control character, which MySQL may treat as escapes); anything else as the provider writes it.
+     */
+    private String readableLiteral(Object value, String type) {
+        if (value instanceof String text && text.chars().noneMatch(ch -> ch == '\\' || ch < 0x20))
+            return "'" + text.replace("'", "''") + "'";
+        return com.segfault03.ideadb.provider.DatabaseProviders.get(config.getType()).sqlLiteral(value, type);
+    }
+
+    private static String abbreviate(String text) { return text.length() <= 60 ? text : text.substring(0, 59) + "…"; }
 
     private void setReadRunning(boolean running) {
         readRunning = running;

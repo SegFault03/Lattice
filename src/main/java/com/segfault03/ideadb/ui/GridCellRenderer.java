@@ -164,6 +164,11 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
         } else if (isAuto && value == RowDefaults.Value.USE_DEFAULT) {
             setText("(Auto)");
         }
+        if (value != null && value != RowDefaults.Value.USE_DEFAULT && table.getClientProperty(GridFindBar.PROPERTY) instanceof GridFindBar find
+                && find.highlightQuery() != null) {
+            String marked = find.highlight(getText());
+            if (marked != null) setText(marked);
+        }
         if (table.getClientProperty(PasteArrival.PROPERTY) instanceof PasteArrival arrival)
             c.setBackground(arrival.paint(c.getBackground(), modelRow, modelCol));
         return c;
