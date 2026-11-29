@@ -2449,7 +2449,8 @@ class IntellijUiScreenshotTest {
         waitUntil("created table appears") { tree.pathExists(*(schema + arrayOf("Tables (1)","customers"))) }
         dialog = open(); inspectorInput(dialog,"Table name").text = "customers"; add(dialog,"nickname"); inspectorInput(dialog,"Length / precision").text = "64"
         ready(dialog); dialog.x { byAccessibleName("Create new table") }.waitFound().click()
-        frame.x(DialogUiComponent::class.java) { byTitle("Create table failed") }.waitFound().also { captureScreen(directory.resolve("create-composer-error.png")); it.pressButton("OK") }
+        waitUntil("create failure banner") { dialog.xx { byJavaClass("com.intellij.ui.InlineBanner") }.list().any { it.hasSubtext("Could not create table") } }
+        captureScreen(directory.resolve("create-composer-error.png"))
         check(inspectorInput(dialog,"Column name").text == "nickname" && inspectorInput(dialog,"Length / precision").text == "64")
         inspectorInput(dialog,"Table name").text = "customers_archive"; ready(dialog)
         dialog.x { byAccessibleName("Create new table") }.waitFound().click()
@@ -2862,9 +2863,8 @@ class IntellijUiScreenshotTest {
         add(dialog,"invalid_column"); inspectorInput(dialog,"Default value").text = "SQL:NO_SUCH_FUNCTION()"
         add(dialog,"later_note")
         ready(dialog); dialog.x { byAccessibleName("Apply table changes") }.waitFound().click()
-        frame.x(DialogUiComponent::class.java) { byTitle("Database Operation Failed") }.waitFound().also {
-            captureScreen(directory.resolve("alter-inspector-error.png")); it.pressButton("OK")
-        }
+        waitUntil("batch failure banner") { dialog.xx { byJavaClass("com.intellij.ui.InlineBanner") }.list().any { it.hasSubtext("Batch stopped") } }
+        captureScreen(directory.resolve("alter-inspector-error.png"))
         val partial = columns("contacts")
         check(partial["email_address"] == 300 && partial.containsKey("preferred_name") && partial.containsKey("region"))
         check(!partial.containsKey("invalid_column") && !partial.containsKey("later_note"))

@@ -68,6 +68,7 @@
         <postStartupActivity implementation="com.segfault03.ideadb.release.ReleaseNotesStartupActivity"/>
         <notificationGroup id="Lattice updates" displayType="BALLOON"/>
         <notificationGroup id="Lattice SQL editor" displayType="BALLOON"/>
+        <notificationGroup id="Lattice tables" displayType="BALLOON"/>
         <toolWindow id="Lattice"
                     anchor="right"
                     secondary="false"

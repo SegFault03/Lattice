@@ -43,7 +43,10 @@ public class DatabaseEditorManager implements com.intellij.openapi.Disposable {
         boolean reopen=oldFile!=null && FileEditorManager.getInstance(project).isFileOpen(oldFile);
         if(reopen) FileEditorManager.getInstance(project).closeFile(oldFile);
         boolean moved=com.segfault03.ideadb.state.TableDraftState.getInstance(project).move(oldKey,newKey);
-        if(!moved) com.intellij.openapi.ui.Messages.showWarningDialog(project,"Pending edits for both table names were preserved. Resolve the existing destination draft before restoring the renamed table's draft.","Draft Conflict");
+        // The renamed table's tab is already closed, so the conflict has no surface of its own.
+        if(!moved) com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("Lattice tables")
+                .createNotification("Draft conflict","Pending edits for both table names were preserved. Resolve the existing draft for '"
+                        +com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(renamed.getName())+"' before restoring the renamed table's draft.",com.intellij.notification.NotificationType.WARNING).notify(project);
         if(reopen && moved) openTableData(config,database,renamed);
     }
 

@@ -37,6 +37,7 @@ public final class AlterTablePanel extends JPanel {
     private final JLabel heading = new JLabel(), badge = new JLabel(), summary = new JLabel("No pending changes");
     private final JLabel columnCount = new WrappingLabel("0 columns"), empty = new JLabel("No matching columns", SwingConstants.CENTER);
     private final JLabel status = new WrappingLabel("No pending changes");
+    private final JPanel notice = panel(new BorderLayout());
     private final JLabel hint = new WrappingLabel(" ");
     private final JTextPane sql = new JTextPane();
     private final JPanel definition = vertical(), values = vertical(), warnings = vertical();
@@ -144,7 +145,7 @@ public final class AlterTablePanel extends JPanel {
         stack(detail, createPreview());
         JScrollPane detailScroll = TableDialogLayout.inspector(detail);
         body.add(detailScroll, BorderLayout.CENTER); add(body, BorderLayout.CENTER);
-        add(createFooter(), BorderLayout.SOUTH);
+        JPanel south = panel(new BorderLayout()); south.add(notice, BorderLayout.NORTH); south.add(createFooter(), BorderLayout.CENTER); add(south, BorderLayout.SOUTH);
 
         DocumentListener edits = new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { edited(); }
@@ -349,6 +350,8 @@ public final class AlterTablePanel extends JPanel {
         DatabaseUi.status(status, message, DatabaseUi.Tone.ERROR);
     }
     public void status(String message, DatabaseUi.Tone tone) { DatabaseUi.status(status, message, tone); }
+    /** Holds the dialog's error banner just above the footer. */
+    public void setNotice(JComponent banner) { notice.removeAll(); notice.add(banner, BorderLayout.CENTER); }
     public void setBusy(boolean value) {
         busy = value;
         if (value) disable(this);
