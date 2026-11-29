@@ -38,7 +38,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
-- Then T1.7 record view.
+- T1.7 record (transposed) view for wide rows: UI work, research and concepts first. Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## Known gaps and findings
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
