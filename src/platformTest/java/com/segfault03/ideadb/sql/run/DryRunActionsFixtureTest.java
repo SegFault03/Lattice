@@ -6,8 +6,6 @@ import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.Presentation;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.openapi.ui.Messages;
-import com.intellij.openapi.ui.TestDialogManager;
 import com.intellij.testFramework.PlatformTestUtil;
 import com.intellij.util.ui.UIUtil;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
@@ -51,10 +49,7 @@ public class DryRunActionsFixtureTest extends H2SqlFixtureTestCase {
             if (closeTabWhileOpening) synchronized (tabs) { tabs.clear(); }
             return DatabaseConnectionManager.getInstance().openConnection(config);
         }), getTestRootDisposable());
-        TestDialogManager.setTestDialog(message -> {
-            errors.add(message);
-            return Messages.OK;
-        }, getTestRootDisposable());
+        SqlRunActionSupport.setRefusalsForTests(errors::add, getTestRootDisposable());
         // A light test has no editor window to open a Lattice tab in, so the open tabs are recorded instead.
         DryRunVirtualFile.setTabsForTests(new DryRunVirtualFile.Tabs() {
             @Override public boolean isOpen(com.intellij.openapi.project.Project project, VirtualFile file) { return tabs.contains(file); }

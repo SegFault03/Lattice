@@ -12,14 +12,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * A surface's one error banner (explorer, table editor): it names the problem and the recovery in place of a modal
+ * A surface's one error banner (explorer, table editor, dry-run tab, dialogs): it names the problem and the recovery in place of a modal
  * dialog. A new message replaces the previous one; the full driver message is one click away under Details.
  */
-final class ErrorBanner extends JPanel {
+public final class ErrorBanner extends JPanel {
     private final Project project;
     private String subject;
 
-    ErrorBanner(Project project, Insets padding) {
+    public ErrorBanner(Project project, Insets padding) {
         super(new BorderLayout());
         this.project = project;
         setOpaque(false);
@@ -31,12 +31,12 @@ final class ErrorBanner extends JPanel {
      * Shows {@code summary} followed by the first line of {@code detail}. {@code subject} identifies what the error is
      * about (a connection id, for example) so a later success can clear it; {@code actions} are recovery links.
      */
-    void error(String subject, String summary, String detail, Map<String, Runnable> actions) {
+    public void error(String subject, String summary, String detail, Map<String, Runnable> actions) {
         show(EditorNotificationPanel.Status.Error, subject, summary, detail, actions);
     }
 
     /** Like {@link #error}, for a request Lattice refused before contacting the database. */
-    void warning(String subject, String summary, String detail, Map<String, Runnable> actions) {
+    public void warning(String subject, String summary, String detail, Map<String, Runnable> actions) {
         show(EditorNotificationPanel.Status.Warning, subject, summary, detail, actions);
     }
 
@@ -58,11 +58,11 @@ final class ErrorBanner extends JPanel {
     }
 
     /** Removes the banner if it is about {@code subject}. */
-    void clear(String subject) {
+    public void clear(String subject) {
         if (subject != null && subject.equals(this.subject)) clear();
     }
 
-    void clear() {
+    public void clear() {
         subject = null;
         removeAll();
         setVisible(false);

@@ -7,7 +7,6 @@ import com.intellij.openapi.actionSystem.CommonDataKeys;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.psi.PsiFile;
 import com.segfault03.ideadb.sql.card.SqlCardDataKeys;
 import org.jetbrains.annotations.NotNull;
@@ -27,7 +26,7 @@ public final class RunQueryAction extends AnAction implements DumbAware {
                 SqlRunActionSupport.CardUse.RUN);
         if (target == null || target.connection() == null) return;
         if (SqlStatementKind.of(target.sql(), target.profile()) != SqlStatementKind.QUERY) {
-            Messages.showErrorDialog(project, SqlRunActionSupport.RUN_REFUSAL, DryRunRunner.TITLE);
+            SqlRunActionSupport.refuse(editor, SqlRunActionSupport.RUN_REFUSAL);
             return;
         }
         SqlRunActionSupport.askValues(project, editor, target, event.getData(SqlCardDataKeys.SQL_CARD), "Run", values -> {

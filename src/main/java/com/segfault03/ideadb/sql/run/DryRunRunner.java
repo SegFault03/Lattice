@@ -8,7 +8,6 @@ import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.psi.PsiFile;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import com.segfault03.ideadb.model.ConnectionConfig;
@@ -27,7 +26,6 @@ import java.util.concurrent.TimeoutException;
 
 /** What Explain Statement and Run and Roll Back share: checks on the EDT, then the JDBC work in a cancellable background task. */
 final class DryRunRunner {
-    static final String TITLE = "Lattice SQL";
     static final String ALREADY_RUNNING = "A dry run is already running for this connection.";
 
     enum Mode {
@@ -50,32 +48,33 @@ final class DryRunRunner {
         SqlStatementKind kind = SqlStatementKind.of(target.sql(), target.profile());
         String refusal = mode == Mode.EXPLAIN ? SqlStatementKind.explainRefusal(kind) : SqlStatementKind.rollbackRefusal(kind);
         if (refusal != null) {
-            Messages.showErrorDialog(project, refusal, TITLE);
+            SqlRunActionSupport.refuse(editor, refusal);
             return;
         }
         if (DryRunRegistry.getInstance(project).isBusy(config.getId())) {
-            Messages.showErrorDialog(project, ALREADY_RUNNING, TITLE);
+            SqlRunActionSupport.refuse(editor, ALREADY_RUNNING);
             return;
         }
         SqlRunActionSupport.askValues(project, editor, target, card, mode == Mode.EXPLAIN ? "Explain" : "Run and Roll Back", values -> {
             if (mode == Mode.ROLL_BACK && !RollbackConfirmation.confirm(project, config, kind)) return;
-            launch(project, target, kind, mode, values);
+            launch(project, target, kind, mode, values, () -> SqlRunActionSupport.refuse(editor, ALREADY_RUNNING));
         });
     }
 
     /** The same statement with the same values, as Re-run does it; the confirmation still applies. */
-    private static void rerun(Project project, SqlRunTarget target, SqlStatementKind kind, Mode mode, Map<String, SqlParameterValue> values) {
+    private static void rerun(Project project, DryRunPanel panel, SqlRunTarget target, SqlStatementKind kind, Mode mode, Map<String, SqlParameterValue> values) {
         ConnectionConfig config = target.connection();
         if (config == null) return;
         if (DryRunRegistry.getInstance(project).isBusy(config.getId())) {
-            Messages.showErrorDialog(project, ALREADY_RUNNING, TITLE);
+            panel.showAlreadyRunning();
             return;
         }
         if (mode == Mode.ROLL_BACK && !RollbackConfirmation.confirm(project, config, kind)) return;
-        launch(project, target, kind, mode, values);
+        launch(project, target, kind, mode, values, panel::showAlreadyRunning);
     }
 
-    private static void launch(Project project, SqlRunTarget target, SqlStatementKind kind, Mode mode, Map<String, SqlParameterValue> values) {
+    /** {@code onBusy} reports a dry run that started on the connection after the caller's check. */
+    private static void launch(Project project, SqlRunTarget target, SqlStatementKind kind, Mode mode, Map<String, SqlParameterValue> values, Runnable onBusy) {
         ConnectionConfig config = target.connection();
         // The values are part of the SQL as entered, so there is nothing to bind.
         String literalSql = SqlLiteralRenderer.render(target.sql(), target.parameters(), values, config.getType());
@@ -85,13 +84,13 @@ final class DryRunRunner {
 
         DryRunRegistry registry = DryRunRegistry.getInstance(project);
         if (!registry.tryBegin(config.getId())) {
-            Messages.showErrorDialog(project, ALREADY_RUNNING, TITLE);
+            onBusy.run();
             return;
         }
         try {
             DryRunPanel panel = DryRunVirtualFile.open(project, config);
             panel.showRunning(target, kind == SqlStatementKind.DML ? "DML" : "Query", values);
-            panel.setRerunHandler(() -> rerun(project, target, kind, mode, values));
+            panel.setRerunHandler(() -> rerun(project, panel, target, kind, mode, values));
             queue(project, config, mode, kind, statement, literalSql, tables, functions, panel, registry);
         } catch (RuntimeException | Error e) {
             registry.end(config.getId()); // nothing was queued, so onFinished will not clear it

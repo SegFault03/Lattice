@@ -44,6 +44,7 @@ final class SqlRunActionSupport {
 
     private static volatile BiFunction<SqlRunTarget, Map<String, SqlParameterValue>, Map<String, SqlParameterValue>> valuesProvider;
     private static volatile ConsoleOpener consoleOpener;
+    private static volatile Consumer<String> refusals;
     private static volatile ConsoleOpener consoleRunner;
 
     private SqlRunActionSupport() {}
@@ -139,7 +140,7 @@ final class SqlRunActionSupport {
         if (card != null) {
             String refusal = ReadActions.compute(() -> cardRefusal(card, use, isBound(project, file)));
             if (refusal != null) {
-                HintManager.getInstance().showErrorHint(editor, refusal);
+                refuse(editor, refusal);
                 return null;
             }
         }
@@ -147,13 +148,13 @@ final class SqlRunActionSupport {
                 ? SqlRunTarget.resolve(project, card, InjectedLanguageManager.getInstance(project).getTopLevelFile(file).getVirtualFile())
                 : SqlRunTarget.resolve(project, editor, file));
         if (resolution instanceof SqlRunTarget.Problem problem) {
-            HintManager.getInstance().showErrorHint(editor, problem.message());
+            refuse(editor, problem.message());
             return null;
         }
         if (!(resolution instanceof SqlRunTarget.Found found)) return null;
         SqlRunTarget target = found.target();
         if (target.parameters().error() != null) {
-            HintManager.getInstance().showErrorHint(editor, target.parameters().error());
+            refuse(editor, target.parameters().error());
             return null;
         }
         return target;
@@ -215,6 +216,20 @@ final class SqlRunActionSupport {
     static void setConsoleRunnerForTests(@NotNull ConsoleOpener runner, @NotNull Disposable parent) {
         consoleRunner = runner;
         Disposer.register(parent, () -> consoleRunner = null);
+    }
+
+    /** Says at the caret why an action did not run. */
+    static void refuse(@NotNull Editor editor, @NotNull String message) {
+        var sink = refusals;
+        if (sink != null) sink.accept(message);
+        else HintManager.getInstance().showErrorHint(editor, message);
+    }
+
+    /** Collects refusals instead of showing editor hints, which a light test does not record. */
+    @TestOnly
+    static void setRefusalsForTests(@NotNull Consumer<String> sink, @NotNull Disposable parent) {
+        refusals = sink;
+        Disposer.register(parent, () -> refusals = null);
     }
 
     @TestOnly
