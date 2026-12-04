@@ -40,6 +40,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Not verified: dark theme and font scale 2.0 for the sort markers, gutter and deletion marks; Alt+click in the real IDE (the Xvfb window manager may take Alt+click; the run used the menu's Add to Sort); the gutter on page 2 and later; hover markers live.
 
 ## Next
+- T1.8 FK navigation: research done (8 products, JetBrains first; `.temp/research/T1.8.md`, copy in the project's shared files `t1.8/T1.8.md`). Concepts published, waiting for the owner's pick: https://claude.ai/artifact/1vM9L7bqLKzGNsvkydjAM9 (A Go to and Find Usages: Ctrl+B / Alt+F7, target opens in a tab, recommended; B References tab beside Cell and Record; C radical, same-editor trail with Back). Concept code is git-ignored in `.temp/fk-navigation/` (`render.py`, `FkNavigationConcepts.java`; copies in `t1.8/`); 31 frames, light, dark and font 2.0 for each concept's default state.
+- After the pick: build, update `docs/TABLE_EDITOR.md` and `docs/testing/TABLE_EDITOR_TESTING.md`, tick `ROADMAP.md`.
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
@@ -51,6 +53,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - Feature reference: `docs/TABLE_EDITOR.md`. Testing guide for milestone 0.3: `docs/testing/TABLE_EDITOR_TESTING.md` with the H2 fixture `docs/testing/table-editor-fixture.sql` (needs `DATABASE_TO_LOWER=TRUE` in the URL; verified with H2 2.5.252). Update both when a table editor feature changes.
 
 ## Known gaps and findings
+- `RowGutter` is a `JBTable`, so a page with 0 rows paints a clipped second "Nothing to show" in the gutter beside the grid's own (seen in T1.8 concept renders); clear the gutter's empty text.
+- Concept renders: text measured for layout is a few pixels narrower than text painted at 2x, so concept-only labels clip unless padded (`FkNavigationConcepts.pad`).
 - At font scale 2.0 the row gutter keeps the old row height after the table's row height changes (seen in the T1.4 font-2 concept frames); check `RowGutter` follows `rowHeight` changes.
 - The row-state renderer still draws a 2 px coloured left bar for modified and new cells, which `DESIGN.md` bans ("colored bars along one side of a row"); deletion marks use a tint instead. Candidate refine pass.
 - Headless renders painted with `printAll` show no table selection (JTable paints none while printing); the README previews have the same limit.
