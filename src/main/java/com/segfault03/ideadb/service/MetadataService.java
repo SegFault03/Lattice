@@ -25,4 +25,8 @@ public final class MetadataService {
         MetadataCacheState.getInstance().columnsRefreshed(config, selected, table, columns);
         return columns;
     }
+    /** Not cached: asked for on demand when finding the rows that reference a row. */
+    public List<ReferencingColumn> getReferencingColumns(Connection conn, ConnectionConfig config, String selected, String table) throws Exception {
+        return DatabaseProviders.get(config.getType()).metadata().getReferencingColumns(conn, config, selected, table);
+    }
 }

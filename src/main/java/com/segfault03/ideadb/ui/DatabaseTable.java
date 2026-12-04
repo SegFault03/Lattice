@@ -91,6 +91,27 @@ public final class DatabaseTable extends JBTable {
         ToolTipManager.sharedInstance().unregisterComponent(getTableHeader());
     }
 
+    private java.util.function.Predicate<MouseEvent> linkClickHandler;
+    private boolean linkClickPressed;
+
+    /**
+     * Ctrl+Click (Cmd+Click on macOS) navigation: {@code handler} sees a press first and returns whether it navigates; the
+     * table then neither selects nor edits for that press, its release or its click.
+     */
+    public void setLinkClickHandler(java.util.function.Predicate<MouseEvent> handler) { linkClickHandler = handler; }
+
+    @Override protected void processMouseEvent(MouseEvent event) {
+        if (linkClickHandler != null) {
+            if (event.getID() == MouseEvent.MOUSE_PRESSED) linkClickPressed = linkClickHandler.test(event);
+            if (linkClickPressed && (event.getID() == MouseEvent.MOUSE_PRESSED || event.getID() == MouseEvent.MOUSE_RELEASED || event.getID() == MouseEvent.MOUSE_CLICKED)) {
+                if (event.getID() == MouseEvent.MOUSE_CLICKED) linkClickPressed = false;
+                event.consume();
+                return;
+            }
+        }
+        super.processMouseEvent(event);
+    }
+
     @Override protected JTableHeader createDefaultTableHeader() {
         return new JBTableHeader() {
             // Native UI refreshes may replace a header background set only at construction.

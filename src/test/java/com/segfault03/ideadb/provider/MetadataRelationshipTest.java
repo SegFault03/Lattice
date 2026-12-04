@@ -134,6 +134,12 @@ class MetadataRelationshipTest {
                 assertNull(column(columns, "ID").getReference(), "A plain column has no target");
                 assertFalse(column(columns, "ID").isForeignKey());
                 assertEquals("Full name", column(metadata.getColumns(connection, config, namespace, table(tables, "AUTHORS").getName()), "NAME").getComment());
+                // Find Rows Referencing: the reverse of the key above, from the referenced table.
+                var referencing = metadata.getReferencingColumns(connection, config, namespace, table(tables, "AUTHORS").getName());
+                assertEquals(1, referencing.size(), referencing::toString);
+                assertTrue(referencing.getFirst().table().equalsIgnoreCase("BOOKS") && referencing.getFirst().column().equalsIgnoreCase("AUTHOR_ID")
+                        && referencing.getFirst().referencedColumn().equalsIgnoreCase("ID") && referencing.getFirst().namespace().equalsIgnoreCase(namespace), referencing::toString);
+                assertTrue(metadata.getReferencingColumns(connection, config, namespace, table(tables, "BOOKS").getName()).isEmpty());
 
                 assertCacheKeepsEverything(config, namespace);
             } finally {

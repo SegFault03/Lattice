@@ -3,6 +3,7 @@ package com.segfault03.ideadb.provider;
 import com.segfault03.ideadb.model.ColumnMetadata;
 import com.segfault03.ideadb.model.ColumnReference;
 import com.segfault03.ideadb.model.ConnectionConfig;
+import com.segfault03.ideadb.model.ReferencingColumn;
 import com.segfault03.ideadb.model.TableMetadata;
 
 import java.sql.Connection;
@@ -78,6 +79,31 @@ abstract class JdbcMetadataAdapter implements MetadataAdapter {
         columns.replaceAll(column -> column.withForeignKey(foreignKeys.containsKey(column.getName()))
                 .withReference(foreignKeys.get(column.getName())).withComment(comments.get(column.getName())));
 
+        return columns;
+    }
+
+    @Override
+    public List<ReferencingColumn> getReferencingColumns(Connection conn, ConnectionConfig config, String database, String tableName) throws Exception {
+        DatabaseMetaData meta = conn.getMetaData();
+        String catalog = namespace(database).catalog();
+        String schema = resolveSchema(meta, namespace(database).schema());
+        String lookupTable = schema == null ? tableName : resolveTable(meta, catalog, schema, tableName);
+        // Grouped by constraint: a composite key has no single column to filter by, so it is left out.
+        Map<String, List<ReferencingColumn>> byKey = new LinkedHashMap<>();
+        try (ResultSet rs = meta.getExportedKeys(catalog, schema, lookupTable)) {
+            if (rs != null) while (rs.next()) {
+                String namespace = namespaceIsCatalog() ? rs.getString("FKTABLE_CAT") : rs.getString("FKTABLE_SCHEM");
+                String table = rs.getString("FKTABLE_NAME"), name = rs.getString("FK_NAME");
+                String key = namespace + "/" + table + "/" + (name == null ? rs.getString("FKCOLUMN_NAME") : name);
+                byKey.computeIfAbsent(key, k -> new ArrayList<>())
+                        .add(new ReferencingColumn(namespace, table, rs.getString("FKCOLUMN_NAME"), rs.getString("PKCOLUMN_NAME")));
+            }
+        } catch (java.sql.SQLException unavailable) {
+            return List.of();
+        }
+        List<ReferencingColumn> columns = new ArrayList<>();
+        for (List<ReferencingColumn> key : byKey.values()) if (key.size() == 1) columns.add(key.getFirst());
+        columns.sort(Comparator.comparing(ReferencingColumn::table, String.CASE_INSENSITIVE_ORDER).thenComparing(ReferencingColumn::column, String.CASE_INSENSITIVE_ORDER));
         return columns;
     }
 

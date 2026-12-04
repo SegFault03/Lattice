@@ -175,6 +175,11 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
         }
         if (table.getClientProperty(PasteArrival.PROPERTY) instanceof PasteArrival arrival)
             c.setBackground(arrival.paint(c.getBackground(), modelRow, modelCol));
+        // Holding Ctrl (Cmd) over a foreign key makes it a link, as the code editor does for a reference.
+        if (table.getClientProperty(ForeignKeyActions.HOVER) instanceof int[] hovered && hovered[0] == modelRow && hovered[1] == modelCol) {
+            setFont(getFont().deriveFont(java.util.Map.of(java.awt.font.TextAttribute.UNDERLINE, java.awt.font.TextAttribute.UNDERLINE_ON)));
+            if (!isSelected) setForeground(JBUI.CurrentTheme.Link.Foreground.ENABLED);
+        }
         return c;
     }
 }

@@ -73,7 +73,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private JBLabel statusLabel;
     // Banner subjects: a later success of the same operation clears its banner.
     private static final String BANNER_LOAD = "load", BANNER_COMMIT = "commit", BANNER_DELETE = "delete",
-            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export", BANNER_CLIPBOARD = "clipboard";
+            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export", BANNER_CLIPBOARD = "clipboard", BANNER_NAVIGATE = "navigate";
     private ErrorBanner banner;
     // A finished write the reload that follows it would otherwise overwrite in the footer.
     private String successNote;
@@ -90,6 +90,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private DatabaseTable dataTable;
     private GridTableModel tableModel;
     private GridClipboardActions clipboard;
+    private ForeignKeyActions foreignKeys;
+    /** The foreign-key jump the next load lands; cleared by that load. */
+    private TableNavigation pendingNavigation;
     private GridFindBar findBar;
     private final com.intellij.openapi.Disposable clipboardShortcuts = com.intellij.openapi.util.Disposer.newDisposable("Lattice table clipboard");
     private WrappingLabel validationDetails;
@@ -129,6 +132,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private com.intellij.util.messages.MessageBusConnection changeSubscription;
 
     public TableDataEditorPanel(Project project, ConnectionConfig config, String databaseName, TableMetadata tableMetadata) {
+        this(project, config, databaseName, tableMetadata, null);
+    }
+
+    /** With {@code navigation}, the table opens as a foreign-key jump lands: filtered by the key, the target rows selected. */
+    public TableDataEditorPanel(Project project, ConnectionConfig config, String databaseName, TableMetadata tableMetadata, TableNavigation navigation) {
         super(new WidthAwareBorderLayout());
         this.project = project;
         this.config = config;
@@ -145,6 +153,10 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             });
         }
         TableDraftState.Draft draft = project == null ? null : TableDraftState.getInstance(project).get(draftKey());
+        if (draft == null && navigation != null) {
+            whereInput.setText(navigation.where());
+            pendingNavigation = navigation;
+        }
         if (draft == null) loadData();
         else {
             restoringDraft = true;
@@ -415,6 +427,24 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         cellMenu.insert(filterItem, 9);
         cellMenu.insert(excludeItem, 10);
         cellMenu.insert(new JPopupMenu.Separator(), 11);
+        foreignKeys = new ForeignKeyActions(dataTable, tableModel, new ForeignKeyActions.Host() {
+            @Override public ConnectionConfig config() { return config; }
+            @Override public String database() { return databaseName; }
+            @Override public TableMetadata table() { return tableMetadata; }
+            @Override public com.segfault03.ideadb.service.DatabaseTaskScope tasks() { return tasks; }
+            @Override public boolean finishEditing() { return finishCellEditing(); }
+            @Override public String literal(Object value, String type) { return readableLiteral(value, type); }
+            @Override public void status(String text, DatabaseUi.Tone tone) { DatabaseUi.status(statusLabel, text, tone); }
+            @Override public void open(String namespace, String table, TableNavigation navigation) {
+                ForeignKeyActions.openInEditor(project, config, namespace, table, navigation);
+            }
+            @Override public Runnable back() {
+                return () -> { if (project != null && !project.isDisposed()) DatabaseEditorManager.getInstance(project).openTableData(config, databaseName, tableMetadata); };
+            }
+        });
+        foreignKeys.install(cellMenu);
+        try { foreignKeys.registerShortcuts(clipboardShortcuts); }
+        catch (RuntimeException noActionSystem) { /* previews: the table's own bindings */ }
         dataTable.setComponentPopupMenu(cellMenu);
         dataTable.addMouseListener(new MouseAdapter() {
             private void selectPopupCell(MouseEvent event) {
@@ -447,6 +477,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 List<int[]> cells = selectedCells();
                 nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
                 clipboard.updateMenu();
+                foreignKeys.updateMenu();
                 updateUndoItems(undoItem, undoToMenu, redoItem);
                 updateQuickFilterItems(filterItem, excludeItem);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
@@ -1043,12 +1074,14 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                     loadSummary = statusLabel.getText();
                     loadTone = unstablePages ? DatabaseUi.Tone.WARNING : DatabaseUi.Tone.NORMAL;
                     successNote = null;
+                    if (pendingNavigation != null) { TableNavigation landed = pendingNavigation; pendingNavigation = null; land(landed); }
                 });
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> {
                     if (disposed || generation != loadGeneration || mutationRunning) return;
                     setReadRunning(false);
                     successNote = null;
+                    pendingNavigation = null;
                     if (ex instanceof MissingTableException) {
                         tableUnavailable = true;
                         tableMetadata.setColumns(List.of());
@@ -1080,6 +1113,56 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             }
         });
         return true;
+    }
+
+    /**
+     * Applies a foreign-key jump to this open tab: filters by the key and reloads from the first page. Pending edits stay
+     * and block the jump, as they block every reload.
+     */
+    public void navigate(TableNavigation navigation) {
+        if (disposed) return;
+        if (hasPendingChanges()) {
+            banner.warning(BANNER_NAVIGATE, tableMetadata.getName() + " has pending edits. Commit or revert them, then go to the row again.", null,
+                    navigation.back() == null ? Map.of() : Map.of("Back", navigation.back()));
+            return;
+        }
+        if (isBusy()) { DatabaseUi.status(statusLabel, "Busy · Go to the row again when the table has loaded", DatabaseUi.Tone.WARNING); return; }
+        whereInput.setText(navigation.where());
+        pendingNavigation = navigation;
+        if (!loadData(1, pageSize, false, false)) pendingNavigation = null;
+    }
+
+    /** Selects the rows the jump was for, tints them with the table's arrival moment, and names the origin in the footer. */
+    private void land(TableNavigation navigation) {
+        banner.clear(BANNER_NAVIGATE);
+        int column = tableModel.grid().columnIndex(navigation.column());
+        List<int[]> cells = new ArrayList<>();
+        List<Integer> rows = new ArrayList<>();
+        for (int row = 0; column >= 0 && row < tableModel.getRowCount(); row++) {
+            Object value = tableModel.getValueAt(row, column);
+            if (value != null && navigation.values().contains(String.valueOf(value))) {
+                rows.add(row);
+                for (int c = 0; c < tableModel.getColumnCount(); c++) cells.add(new int[]{row, c});
+            }
+        }
+        if (rows.isEmpty()) {
+            if (navigation.missing() != null)
+                banner.warning(BANNER_NAVIGATE, navigation.missing(), null,
+                        navigation.back() == null ? Map.of() : Map.of("Back to " + navigation.origin().split(" · ")[0], navigation.back()));
+            return;
+        }
+        dataTable.clearSelection();
+        int viewColumn = dataTable.convertColumnIndexToView(column);
+        for (int row : rows) {
+            int viewRow = dataTable.convertRowIndexToView(row);
+            if (viewRow >= 0 && viewColumn >= 0) dataTable.changeSelection(viewRow, viewColumn, true, false);
+        }
+        int first = dataTable.convertRowIndexToView(rows.getFirst());
+        if (first >= 0) dataTable.scrollRectToVisible(dataTable.getCellRect(first, Math.max(viewColumn, 0), true));
+        if (dataTable.getClientProperty(PasteArrival.PROPERTY) instanceof PasteArrival arrival) arrival.start(cells);
+        DatabaseUi.status(statusLabel, statusLabel.getText() + " · From " + navigation.origin(), loadTone);
+        loadSummary = statusLabel.getText();
+        dataTable.requestFocusInWindow();
     }
 
     private void countRows() {
@@ -1414,6 +1497,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(tasks::close);
         if (autoRefreshTimer != null) autoRefreshTimer.stop();
         if (clipboard != null) clipboard.stop();
+        if (foreignKeys != null) foreignKeys.stop();
         com.intellij.openapi.util.Disposer.dispose(clipboardShortcuts);
     }
 

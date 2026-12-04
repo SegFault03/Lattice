@@ -50,18 +50,31 @@ public class DatabaseEditorManager implements com.intellij.openapi.Disposable {
         if(reopen && moved) openTableData(config,database,renamed);
     }
 
-    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata) {
+    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata) { openTableData(config, databaseName, tableMetadata, null); }
+
+    /**
+     * Opens the table, or the tab already showing it, and applies {@code navigation} there. The jump is recorded as a
+     * navigation, so the IDE's Back returns to the tab it came from.
+     */
+    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata, com.segfault03.ideadb.ui.TableNavigation navigation) {
         String key = "table:" + config.getId() + ":" + databaseName + ":" + tableMetadata.getName();
         RecentItemsState.getInstance(project).record(RecentItemsState.Item.table(config.getId(), databaseName,
                 tableMetadata.getCatalog(), tableMetadata.getSchema(), tableMetadata.getName(), tableMetadata.getType()));
         ApplicationManager.getApplication().invokeLater(() -> {
             if(disposed || project.isDisposed()) return;
             DatabaseVirtualFile vf = openFiles.get(key);
-            if (vf == null || !FileEditorManager.getInstance(project).isFileOpen(vf)) {
-                vf = new TableDataVirtualFile(config, databaseName, tableMetadata);
+            boolean open = vf instanceof TableDataVirtualFile && FileEditorManager.getInstance(project).isFileOpen(vf);
+            if (!open) {
+                vf = new TableDataVirtualFile(config, databaseName, tableMetadata, navigation);
                 openFiles.put(key, vf);
             }
-            new OpenFileDescriptor(project, vf).navigate(true);
+            DatabaseVirtualFile target = vf;
+            if (navigation == null) { new OpenFileDescriptor(project, target).navigate(true); return; }
+            com.intellij.openapi.command.CommandProcessor.getInstance().executeCommand(project, () -> {
+                com.intellij.openapi.fileEditor.ex.IdeDocumentHistory.getInstance(project).includeCurrentCommandAsNavigation();
+                new OpenFileDescriptor(project, target).navigate(true);
+            }, "Go to Referenced Row", null);
+            if (open && ((TableDataVirtualFile) target).getPanel() != null) ((TableDataVirtualFile) target).getPanel().navigate(navigation);
         });
     }
 

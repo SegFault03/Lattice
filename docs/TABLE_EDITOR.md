@@ -4,7 +4,7 @@ Open a table or view from the explorer (double-click, or **Open** in its menu). 
 a toolbar, the WHERE and ORDER BY fields, the grid with row numbers, and a footer with the row count and status.
 Changes are staged in the grid until **Commit**; nothing is written to the database before that.
 
-Shortcuts below use the default keymap. Undo, Redo, Copy and Paste follow the IDE keymap; the others are fixed.
+Shortcuts below use the default keymap. Undo, Redo, Copy, Paste, Go to and Find Rows Referencing follow the IDE keymap; the others are fixed.
 
 ## Reading rows
 
@@ -16,6 +16,8 @@ Shortcuts below use the default keymap. Undo, Redo, Copy and Paste follow the ID
 | Find on this page | Ctrl+F (Cmd+F on macOS) with the grid focused. Matches are highlighted and counted ("2 of 7 · this page"); Enter and Shift+Enter step through them and wrap. **Match case** and **Matching rows only** (hides other rows on the page; rows with staged changes stay visible) are in the bar. With no match, **Search all rows with WHERE** adds a LIKE search over the text columns to WHERE. Escape closes the bar. |
 | Filter from a cell | Right-click a cell: **Filter: …** and **Exclude: …** name the exact condition they add to WHERE (ANDed with existing text). A NULL cell gives IS NULL / IS NOT NULL; Exclude keeps NULL rows of a nullable column. |
 | Inspect a cell | Alt+Enter or **Inspect** opens the side panel's **Cell** tab: formatted and raw value, column details, editing. Click a column header to inspect the column. |
+| Go to the referenced row | On a foreign key cell: Ctrl+Click (Cmd+Click on macOS), the keymap's Go to Declaration (Ctrl+B), or **Go to customers · id = 1005** in the cell menu. The referenced table opens in its tab (an open tab is reused) filtered by the key in WHERE; the row arrives selected with the accent tint, and the footer names the row it came from. Several selected keys in one column filter with IN. The IDE's Back returns. Holding Ctrl (Cmd) over a key underlines it and, after a moment, previews the target row's first values. |
+| Find rows referencing a row | The keymap's Find Usages (Alt+F7) or **Find Rows Referencing …** in the cell menu lists every single-column foreign key that points at the table, with the number of rows that reference the selected row; Enter opens that table filtered by the key. |
 | See a whole row | Shift+Enter or **Show Record** opens the side panel's **Record** tab: every field of the selected row with its type and key, a field filter, and Alt+Up / Alt+Down for the previous and next record. Long, multi-line, binary and truncated values open in the Cell tab. |
 
 ## Editing
@@ -42,7 +44,7 @@ Shortcuts below use the default keymap. Undo, Redo, Copy and Paste follow the ID
 | Paste as New Rows | Ctrl+Shift+V in the grid (it replaces the IDE's Paste from History there) adds one staged row per clipboard row. |
 | Clipboard formats | Tab-separated text is a table; two or more lines of CSV with the same field count are a table; anything else is one value per line. |
 
-Pasted, undone and redone cells take a short accent tint (22%, held 200 ms, faded over 400 ms).
+Pasted, undone and redone cells, and rows reached through a foreign key, take a short accent tint (22%, held 200 ms, faded over 400 ms).
 
 ## Errors and status
 
@@ -54,4 +56,6 @@ state, such as "Pending edits kept". Invalid cells are counted in the footer and
 
 - Find searches only the loaded page; use WHERE (or the find bar's link) to search the whole table.
 - Views and tables without a primary key are read-only for edits that need a row identity.
-- Keyboard shortcuts for Paste as New Rows, Find, Record, and Alt+Up / Alt+Down are fixed; Undo, Redo, Copy and Paste follow the keymap.
+- Keyboard shortcuts for Paste as New Rows, Find, Record, and Alt+Up / Alt+Down are fixed; Undo, Redo, Copy, Paste, Go to and Find Rows Referencing follow the keymap.
+- Go to and Find Rows Referencing follow single-column foreign keys. A column of a composite key goes to the rows matching that column only, and Find Rows Referencing leaves composite keys out.
+- A NULL key has nothing to go to (the menu says so); a key whose row no longer exists opens the table empty with a banner naming the dangling row and a link back. Pending edits in the target tab block the jump, as they block a reload.

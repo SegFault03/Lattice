@@ -24,6 +24,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.5 find and quick filter | `grid/GridFindTest` | Shown-text matching, NULL-safe Filter/Exclude conditions, grouping with existing WHERE, LIKE escaping |
 | T1.6 undo and redo | `grid/GridModelTest` (`undoAndRedo…`) | Steps, grouping, no-op edits, redo dropped by a new step, history cleared on reload |
 | T1.7 record view | `ui/RecordPanelTest` | Staging from a field, following the selection, NULL markers, field filter |
+| T1.8 foreign key navigation | `ui/ForeignKeyActionsTest`, `provider/MetadataRelationshipTest` | Ctrl+Click on a key opens the referenced row without toggling the selection; NULL keys and plain columns stay ordinary clicks; several keys filter with IN; referencing columns read from the driver |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
 Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
@@ -152,7 +153,20 @@ Use a text editor or spreadsheet to inspect and prepare clipboard contents.
 | 10 | Drag the panel's left edge. | Both tabs share the width. |
 | 11 | Open `active_customers`. | Record fields are read-only. |
 
-### 3.8 Cross-cutting
+### 3.8 Foreign key navigation (T1.8)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Open `orders`. Hold Ctrl (Cmd on macOS) over a `customer_id` cell. | The value underlines in the link colour and the pointer becomes a hand; after about 300 ms a hint shows `customers · id = …`, the customer's first values and the keys. Releasing Ctrl or moving off removes both. |
+| 2 | Ctrl+Click the cell. | `customers` opens in its tab with WHERE `"id" = …`; the customer row is selected and briefly tinted; the footer ends "From orders … · customer_id = …". The click does not change the selection in `orders`. |
+| 3 | Back in `orders`, select a `customer_id` cell and press Ctrl+B. Then the IDE's Back (Ctrl+Alt+Left). | The same `customers` tab is reused with the new key. Back returns to `orders`. |
+| 4 | Select `customer_id` in three rows with different customers, right-click, **Go to customers · id in 3 values**. | `customers` filtered with IN; all three rows selected. |
+| 5 | Open `customers`, select 1005, press Alt+F7. | A popup "Rows Referencing customers 1005" lists `orders.customer_id` with its row count; Enter opens `orders` filtered by `customer_id`, the rows selected. |
+| 6 | In `orders`, click **+** and right-click the new row's `customer_id`. | **Go to customers (customer_id is NULL)** is disabled; **Find Rows Referencing** is disabled with a tooltip. |
+| 7 | Stage an edit in `customers`, return to `orders` and Ctrl+Click a key. | `customers` comes forward with a warning banner: pending edits block the jump; nothing reloads. |
+| 8 | Repeat 1-5 with a keymap that moves Go to Declaration and Find Usages. | The menu shows and the grid uses the keymap's keys. |
+
+### 3.9 Cross-cutting
 
 | # | Steps | Expected |
 |---|---|---|

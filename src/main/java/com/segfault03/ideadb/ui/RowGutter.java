@@ -43,6 +43,8 @@ final class RowGutter extends JBTable {
         setRowSelectionAllowed(false);
         setTableHeader(null);
         setExpandableItemsEnabled(false);
+        // The grid says when a page is empty; the gutter beside it stays blank.
+        getEmptyText().setText("");
         getAccessibleContext().setAccessibleName("Row numbers");
         setDefaultRenderer(Object.class, (table, value, selected, focus, row, column) -> cell(row));
         MouseAdapter select = new MouseAdapter() {
