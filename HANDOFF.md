@@ -8,7 +8,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 ## Standing decisions (owner)
 - Positioning (2026-11-26): data tools layer; reuse the IDE's free data sources where available; own connections for 2025.1–2025.2 and when the Database plugin is off.
 - 1.0 engines: MySQL, MariaDB, PostgreSQL, SQLite, H2, HSQLDB (MariaDB and SQLite not built yet; they need providers and icons).
-- Branch `claude/workspace`; push it at every checkpoint without asking (re-confirmed 2026-11-29). No PRs unless asked.
+- Branch (2026-12-04): ask the owner which branch to work on at the start of every session; do not default to `claude/workspace`. Push only to the branch the owner names. No PRs unless asked.
 - UI work: research, then concepts, owner picks, then build; follow `DESIGN.md` and the `anthropic-skills:design-primer` skill. Research (2026-11-29, every concept round): 5–8 real products from their docs or pages, JetBrains' Database tools first; report in `.temp/research/<task>.md`; never describe another product from memory.
 - Explorer status shows only what Lattice already knows; never contact a server just to show status.
 - Environment tags are a fixed set: none, local, development, staging, production.
