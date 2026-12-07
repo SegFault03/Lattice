@@ -18,6 +18,7 @@ Shortcuts below use the default keymap. Undo, Redo, Copy, Paste, Go to and Find 
 | Inspect a cell | Alt+Enter or **Inspect** opens the side panel's **Cell** tab: formatted and raw value, column details, editing. Click a column header to inspect the column. |
 | Go to the referenced row | On a foreign key cell: Ctrl+Click (Cmd+Click on macOS), the keymap's Go to Declaration (Ctrl+B), or **Go to customers · id = 1005** in the cell menu. The referenced table opens in its tab (an open tab is reused) filtered by the key in WHERE; the row arrives selected with the accent tint, and the footer names the row it came from. Several selected keys in one column filter with IN. The IDE's Back returns. Holding Ctrl (Cmd) over a key underlines it and, after a moment, previews the target row's first values. |
 | Find rows referencing a row | The keymap's Find Usages (Alt+F7) or **Find Rows Referencing …** in the cell menu lists every single-column foreign key that points at the table, with the number of rows that reference the selected row; Enter opens that table filtered by the key. |
+| Summarise a selection | With two or more cells selected, the footer shows the cell count and one aggregate ("12 cells · Sum 2,239.08"). Click it for Count, NULL Count, Distinct, Sum, Average, Min and Max with their values; choosing one (click or Enter) shows it in the footer for every table. Ctrl+Shift+C (Cmd+Shift+C on macOS) in the grid copies the footer's aggregate, and in the list copies the highlighted one, without grouping separators. Aggregates follow SQL: NULLs are counted apart and skipped; Sum and Average use numeric cells; Min and Max use numbers, or dates when there are no numbers (the footer then shows the range); text gets Distinct. They cover the visible selected cells on the page as shown, staged edits included. Selecting whole rows also counts them in the status ("3 rows selected"). |
 | See a whole row | Shift+Enter or **Show Record** opens the side panel's **Record** tab: every field of the selected row with its type and key, a field filter, and Alt+Up / Alt+Down for the previous and next record. Long, multi-line, binary and truncated values open in the Cell tab. |
 
 ## Editing
@@ -54,6 +55,7 @@ state, such as "Pending edits kept". Invalid cells are counted in the footer and
 
 ## Limits
 
+- Selection aggregates cover only the loaded page.
 - Find searches only the loaded page; use WHERE (or the find bar's link) to search the whole table.
 - Views and tables without a primary key are read-only for edits that need a row identity.
 - Keyboard shortcuts for Paste as New Rows, Find, Record, and Alt+Up / Alt+Down are fixed; Undo, Redo, Copy, Paste, Go to and Find Rows Referencing follow the keymap.

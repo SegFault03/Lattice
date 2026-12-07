@@ -91,6 +91,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private GridTableModel tableModel;
     private GridClipboardActions clipboard;
     private ForeignKeyActions foreignKeys;
+    private SelectionAggregateReadout aggregates;
+    private javax.swing.Timer copiedStatus;
     /** The foreign-key jump the next load lands; cleared by that load. */
     private TableNavigation pendingNavigation;
     private GridFindBar findBar;
@@ -652,13 +654,31 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         JPanel statusRow = new JPanel(new WidthAwareBorderLayout(JBUI.scale(8), 0));
         statusRow.setOpaque(false);
         statusRow.add(statusLabel, BorderLayout.CENTER);
-        statusRow.add(navigation, BorderLayout.EAST);
+        aggregates = new SelectionAggregateReadout(dataTable, this::aggregateCopied);
+        JPanel east = new JPanel(new WidthAwareBorderLayout(JBUI.scale(12), 0));
+        east.setOpaque(false);
+        east.add(aggregates, BorderLayout.CENTER);
+        east.add(navigation, BorderLayout.EAST);
+        statusRow.add(east, BorderLayout.EAST);
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(SelectionAggregateReadout.COPY, "lattice.copyAggregate");
+        dataTable.getActionMap().put("lattice.copyAggregate", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { aggregates.copyShown(); }
+        });
+        try {
+            // Ctrl+Shift+C is the IDE's Copy Path; inside the grid it copies the footer's aggregate.
+            new com.intellij.openapi.project.DumbAwareAction() {
+                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { aggregates.copyShown(); }
+                @Override public void update(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { event.getPresentation().setEnabled(aggregates.isVisible()); }
+                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() { return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT; }
+            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(SelectionAggregateReadout.COPY), dataTable, clipboardShortcuts);
+        } catch (RuntimeException noActionSystem) { /* previews: the table's own binding */ }
         footer.add(statusRow, BorderLayout.CENTER);
         footer.add(validationDetails, BorderLayout.SOUTH);
         tableWorkspace.add(footer, BorderLayout.SOUTH);
         dataTable.getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 showSelectionCount();
+                aggregates.update();
                 updateValidationDetails(tableModel.grid().errors());
                 updateContextActions();
                 if (dataTable.getSelectedRow() >= 0) dataTable.setSelectedHeaderColumn(-1);
@@ -667,6 +687,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
         dataTable.getColumnModel().getSelectionModel().addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
+                showSelectionCount();
+                aggregates.update();
                 updateValidationDetails(tableModel.grid().errors());
                 if (dataTable.getSelectedRow() >= 0) dataTable.setSelectedHeaderColumn(-1);
                 if (inspectorVisible) followGridSelection();
@@ -674,6 +696,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
         tableModel.addTableModelListener(event -> {
             updateContextActions();
+            aggregates.update();
             if (inspectorVisible) SwingUtilities.invokeLater(this::refreshInspector);
         });
         updateContextActions();
@@ -1346,12 +1369,28 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
     }
 
-    /** With two or more rows selected the footer counts them; pending changes and running work keep their message. */
+    /**
+     * With two or more whole rows selected the footer counts them; cell selections are counted by the aggregate readout.
+     * Pending changes and running work keep their message.
+     */
     private void showSelectionCount() {
         if (isBusy() || tableModel.grid().hasChanges()) return;
         int rows = dataTable.getSelectedRowCount();
-        if (rows > 1) DatabaseUi.status(statusLabel, rows + " rows selected", DatabaseUi.Tone.NORMAL);
+        if (rows > 1 && dataTable.getSelectedColumnCount() == dataTable.getColumnCount()) DatabaseUi.status(statusLabel, rows + " rows selected", DatabaseUi.Tone.NORMAL);
         else if (statusLabel.getText().endsWith(" rows selected")) DatabaseUi.status(statusLabel, loadSummary, loadTone);
+    }
+
+    /** Names a copied aggregate in the footer for 1.8 s, then returns to what the footer said, unless something replaced it. */
+    private void aggregateCopied(String label, String value) {
+        String before = statusLabel.getText(), copiedText = "Copied " + label + " " + value;
+        Icon icon = statusLabel.getIcon();
+        DatabaseUi.status(statusLabel, copiedText, DatabaseUi.Tone.NORMAL);
+        if (copiedStatus != null) copiedStatus.stop();
+        copiedStatus = new javax.swing.Timer(1800, event -> {
+            if (copiedText.equals(statusLabel.getText())) { statusLabel.setText(before); statusLabel.setToolTipText(before); statusLabel.setIcon(icon); }
+        });
+        copiedStatus.setRepeats(false);
+        copiedStatus.start();
     }
 
     /** Marks the selected rows for deletion (new rows go at once); Commit deletes them with the other changes. */
@@ -1497,6 +1536,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(tasks::close);
         if (autoRefreshTimer != null) autoRefreshTimer.stop();
         if (clipboard != null) clipboard.stop();
+        if (aggregates != null) aggregates.stop();
+        if (copiedStatus != null) copiedStatus.stop();
         if (foreignKeys != null) foreignKeys.stop();
         com.intellij.openapi.util.Disposer.dispose(clipboardShortcuts);
     }

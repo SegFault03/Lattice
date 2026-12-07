@@ -53,6 +53,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Table editor row states (`ui/GridCellRenderer`): modified (ocean), new (mint), invalid (rose with a 2 px border), marked for deletion (rose tint 0xFCE8E8/0x4A2B2D, ink 0x9B2C2C/0xF2B8B5, struck through, no side bar). Sort markers: platform `AllIcons.General.ArrowUp/ArrowDown` in a 26 px reserved trailing area of each header, level number in bold at -2 pt (`DatabaseTable.HeaderRenderer`). Row gutter (`ui/RowGutter`): header background, disabled-foreground numbers, selection colors for whole selected rows.
 - Inspector side panel: `JBTabbedPane` with Cell and Record tabs; Record fields use the grid's staged-state backgrounds (`GridCellRenderer.MODIFIED_BG`, `NEW_ROW_BG`, `ERROR_BG`) and italic grey empty-text markers for NULL, (Default) and (Auto); field labels 120 px wide.
 - Find highlights (`ui/GridFindBar`): the editor scheme's `SEARCH_RESULT_ATTRIBUTES` background (fallback 0xFFE58A/0x5C4A1E); no-match field 0xFFDCDC/0x5E3232 with text 0xB3261E/0xF2B8B5 and the words "No matches on this page".
+- Selection readout (`ui/SelectionAggregateReadout`): footer, left of the page controls, 12 px gap; "N cells · <Aggregate>" in the context-help foreground, the value in the label foreground, `AllIcons.General.ArrowDown`; 1 px/6 px padding; copy tint `ConnectionArrival.ACCENT` at `PasteArrival.tint` strength over the footer.
 - Paste tint (`ui/PasteArrival`, painted by `GridCellRenderer`): `ConnectionArrival.ACCENT` at 22% over the cell's state colour.
 - Environment tag colors: `DatabaseUi.environmentColor(Environment)`, light/dark pairs with at least 4.5:1 on the panel backgrounds (production 0xAD241D/0xF2B8B5, staging 0x855000/0xF0BE6E, development 0x2A56A3/0xB4CEFB, local 0x3D6829/0xB4D9A3).
 - Spacing in the explorer home: 4-based (4, 8, 12, 16, 24), inline in `EmptyConnectionPanel` and `ExplorerRecentSection`. Radii, elevation: no token file; values are inline in `DatabaseUi`.
@@ -99,7 +100,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: undo (T1.6), https://claude.ai/artifact/9Q1viq78Nza1pb2HViEXPD (chosen A Keys and menu with an Undo To submenu; concept code deleted after accept).
 - Concept artifacts: record view (T1.7), https://claude.ai/artifact/BvMVqEfKD2EbFFkKysqpUB (chosen A Record panel as a Record tab beside Cell in the inspector's side panel; concept code deleted after accept).
 - Concept artifacts: FK navigation (T1.8), https://claude.ai/artifact/1vM9L7bqLKzGNsvkydjAM9 (chosen A Go to and Find Usages, built without the New Tab item; concept code kept until accept).
-- Concept artifacts: selection aggregates (T1.9), https://claude.ai/artifact/FLbXMXbq1eC3SGQZnPs136 (A Footer readout, B One aggregate with a chooser, C Summary row under the grid; waiting for the owner's pick).
+- Concept artifacts: selection aggregates (T1.9), https://claude.ai/artifact/FLbXMXbq1eC3SGQZnPs136 (chosen B One aggregate whose readout is the chooser; built, concept code kept until accept).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.

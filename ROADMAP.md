@@ -89,7 +89,7 @@ Each milestone is a release. Sizes: S ≤ 1 day, M 2–4 days, L 1–2 weeks, XL
 - [x] T1.6 Undo/redo of staged edits (M)
 - [x] T1.7 Record (transposed) view for wide rows (M)
 - [x] T1.8 FK navigation: jump to referenced row; show referencing rows (M)
-- [ ] T1.9 Selection aggregates in the status bar (count, sum, avg, min, max) (S)
+- [x] T1.9 Selection aggregates in the status bar (count, sum, avg, min, max) (S)
 - [ ] T1.10 Column hide/reorder/pin; per-table layout memory (M)
 - [ ] T1.11 Value editors: JSON with formatting, binary as hex/image preview, long text (M)
 - [ ] T1.12 Platform actions and toolbar for the table editor; keymap entries (L, R1)

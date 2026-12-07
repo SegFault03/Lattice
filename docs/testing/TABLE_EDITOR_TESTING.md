@@ -25,6 +25,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.6 undo and redo | `grid/GridModelTest` (`undoAndRedo…`) | Steps, grouping, no-op edits, redo dropped by a new step, history cleared on reload |
 | T1.7 record view | `ui/RecordPanelTest` | Staging from a field, following the selection, NULL markers, field filter |
 | T1.8 foreign key navigation | `ui/ForeignKeyActionsTest`, `provider/MetadataRelationshipTest` | Ctrl+Click on a key opens the referenced row without toggling the selection; NULL keys and plain columns stay ordinary clicks; several keys filter with IN; referencing columns read from the driver |
+| T1.9 selection aggregates | `grid/SelectionAggregatesTest` | NULL, DEFAULT and text skipped like SQL aggregates, scale and grouping, integer averages, the footer's fallback for dates and text |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
 Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
@@ -166,7 +167,21 @@ Use a text editor or spreadsheet to inspect and prepare clipboard contents.
 | 7 | Stage an edit in `customers`, return to `orders` and Ctrl+Click a key. | `customers` comes forward with a warning banner: pending edits block the jump; nothing reloads. |
 | 8 | Repeat 1-5 with a keymap that moves Go to Declaration and Find Usages. | The menu shows and the grid uses the keymap's keys. |
 
-### 3.9 Cross-cutting
+### 3.9 Selection aggregates (T1.9)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Open `orders`, select one `total` cell, then drag over `total` in rows 1-5. | One cell: no readout. Five cells: "5 cells · Sum …" left of **Rows**, equal to the five values added up. |
+| 2 | Click the readout. | A list above it shows Count 5, NULL Count, Distinct, Sum, Average, Min, Max with values; Sum is checked. |
+| 3 | Choose **Average** with Enter. Select other cells, then open another table and select numbers. | The footer shows Average in every table until another is chosen. |
+| 4 | Press Ctrl+Shift+C (Cmd+Shift+C) in the grid, paste into a text editor. | The plain value (no grouping comma); the readout briefly tints; the status says "Copied average …" and returns after about 2 s. The IDE's Copy Path does not run. |
+| 5 | Open the list, move to Max, press Ctrl+Shift+C. | Max is copied; the footer keeps its aggregate. |
+| 6 | Select `note` cells including a NULL (every fifth order). | Count includes the NULL; the footer falls back to Distinct; Sum and Average show "–" in the list. |
+| 7 | Select `customers.created_at` (or any date column). | The footer shows Range earliest – latest; Min and Max in the list are dates. |
+| 8 | Edit a selected `total`, keep it selected. | The sum includes the staged value; the pending-changes status stays on the left. |
+| 9 | Drag across `id` and `total` rows 1-3. | Six cells; Sum adds both columns' numbers (as a spreadsheet does). |
+
+### 3.10 Cross-cutting
 
 | # | Steps | Expected |
 |---|---|---|
