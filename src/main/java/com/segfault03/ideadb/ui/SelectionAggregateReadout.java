@@ -27,6 +27,7 @@ import java.util.function.BiConsumer;
  * The footer's selection readout: the selected cell count and one aggregate ("12 cells · Sum 2,239.08"), shown from
  * two selected cells up. Clicking it lists every aggregate with its value; choosing one shows it in the footer for every
  * table. Ctrl+Shift+C on the grid or in the list copies a value; the readout takes the table editor's arrival tint.
+ * Rows marked for deletion are left out, as Commit will remove them.
  */
 final class SelectionAggregateReadout extends JPanel {
     static final KeyStroke COPY = KeyStroke.getKeyStroke(KeyEvent.VK_C,
@@ -34,6 +35,8 @@ final class SelectionAggregateReadout extends JPanel {
     private static final String KIND_KEY = "lattice.grid.selectionAggregate";
 
     private final JTable table;
+    /** View rows to leave out: rows marked for deletion. */
+    private final java.util.function.IntPredicate excluded;
     /** Reports a copy to the footer: the label, lower-cased, and the value as shown. */
     private final BiConsumer<String, String> copied;
     private final JBLabel lead = new JBLabel();
@@ -42,9 +45,10 @@ final class SelectionAggregateReadout extends JPanel {
     private SelectionAggregates aggregates;
     private long tintStarted;
 
-    SelectionAggregateReadout(JTable table, BiConsumer<String, String> copied) {
+    SelectionAggregateReadout(JTable table, java.util.function.IntPredicate excluded, BiConsumer<String, String> copied) {
         super(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
         this.table = table;
+        this.excluded = excluded;
         this.copied = copied;
         setOpaque(false);
         setBorder(JBUI.Borders.empty(1, 6));
@@ -76,7 +80,10 @@ final class SelectionAggregateReadout extends JPanel {
         List<Object> values = new ArrayList<>();
         int[] rows = table.getSelectedRows(), columns = table.getSelectedColumns();
         if ((long) rows.length * columns.length >= 2)
-            for (int row : rows) for (int column : columns) if (table.isCellSelected(row, column)) values.add(table.getValueAt(row, column));
+            for (int row : rows) {
+                if (excluded.test(row)) continue;
+                for (int column : columns) if (table.isCellSelected(row, column)) values.add(table.getValueAt(row, column));
+            }
         aggregates = values.size() >= 2 ? SelectionAggregates.of(values) : null;
         setVisible(aggregates != null);
         if (aggregates == null) return;

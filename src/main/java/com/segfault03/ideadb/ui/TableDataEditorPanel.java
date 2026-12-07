@@ -654,7 +654,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         JPanel statusRow = new JPanel(new WidthAwareBorderLayout(JBUI.scale(8), 0));
         statusRow.setOpaque(false);
         statusRow.add(statusLabel, BorderLayout.CENTER);
-        aggregates = new SelectionAggregateReadout(dataTable, this::aggregateCopied);
+        aggregates = new SelectionAggregateReadout(dataTable,
+                row -> tableModel.grid().isDeleted(dataTable.convertRowIndexToModel(row)), this::aggregateCopied);
         JPanel east = new JPanel(new WidthAwareBorderLayout(JBUI.scale(12), 0));
         east.setOpaque(false);
         east.add(aggregates, BorderLayout.CENTER);

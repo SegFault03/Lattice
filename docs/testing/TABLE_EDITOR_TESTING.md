@@ -25,7 +25,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.6 undo and redo | `grid/GridModelTest` (`undoAndRedo…`) | Steps, grouping, no-op edits, redo dropped by a new step, history cleared on reload |
 | T1.7 record view | `ui/RecordPanelTest` | Staging from a field, following the selection, NULL markers, field filter |
 | T1.8 foreign key navigation | `ui/ForeignKeyActionsTest`, `provider/MetadataRelationshipTest` | Ctrl+Click on a key opens the referenced row without toggling the selection; NULL keys and plain columns stay ordinary clicks; several keys filter with IN; referencing columns read from the driver |
-| T1.9 selection aggregates | `grid/SelectionAggregatesTest` | NULL, DEFAULT and text skipped like SQL aggregates, scale and grouping, integer averages, the footer's fallback for dates and text |
+| T1.9 selection aggregates | `grid/SelectionAggregatesTest`, `ui/SelectionAggregateReadoutTest` | NULL, DEFAULT, text, NaN and infinities skipped like SQL aggregates; distinct by numeric value; scale cap and scientific notation; dates and date-times on one timeline, mixed kinds without min/max; the footer's fallback; the two-cell threshold and rows marked for deletion left out |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
 Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
@@ -180,6 +180,8 @@ Use a text editor or spreadsheet to inspect and prepare clipboard contents.
 | 7 | Select `customers.created_at` (or any date column). | The footer shows Range earliest – latest; Min and Max in the list are dates. |
 | 8 | Edit a selected `total`, keep it selected. | The sum includes the staged value; the pending-changes status stays on the left. |
 | 9 | Drag across `id` and `total` rows 1-3. | Six cells; Sum adds both columns' numbers (as a spreadsheet does). |
+| 10 | Select `total` in rows 1-4, then mark row 2 for deletion (**−**). | The readout drops to 3 cells and the sum leaves out row 2. |
+| 11 | Select a single cell and press Ctrl+Shift+C. | No readout, so the IDE's Copy Path runs as usual. |
 
 ### 3.10 Cross-cutting
 

@@ -26,8 +26,32 @@ class SelectionAggregatesTest {
     }
 
     @Test
-    void integerAveragesKeepTwoPlaces() {
+    void integerAveragesKeepTwoPlacesAndDistinctComparesNumbersByValue() {
         assertEquals("1.50", SelectionAggregates.of(Arrays.asList(1, 2)).text(AVERAGE));
+        assertEquals("1", SelectionAggregates.of(Arrays.asList(42L, new BigDecimal("42.00"), 42.0)).copyText(DISTINCT));
+    }
+
+    @Test
+    void nonFiniteAndExtremeDoublesStayReadable() {
+        SelectionAggregates a = SelectionAggregates.of(Arrays.asList(Double.NaN, Double.POSITIVE_INFINITY, 1e300, 1e-7));
+        assertEquals("4", a.copyText(COUNT));
+        assertEquals("1E300", a.text(MAX), "scientific, not 301 digits");
+        assertEquals("0.00000010", a.text(MIN), "scale 8 from the double, under the cap");
+        assertEquals("1E-12", SelectionAggregates.of(Arrays.asList(1e-12, 2e-12)).text(MIN), "past the cap: scientific");
+        assertEquals("1E+300", a.copyText(MAX));
+        assertTrue(a.text(AVERAGE).length() < 20, a.text(AVERAGE));
+        assertFalse(SelectionAggregates.of(Arrays.asList(Double.NaN, Double.NEGATIVE_INFINITY)).applies(SUM), "NaN and infinities are not numbers");
+    }
+
+    @Test
+    void datesAndDateTimesShareATimelineButOtherKindsHaveNoMinOrMax() {
+        SelectionAggregates local = SelectionAggregates.of(Arrays.asList(java.time.LocalDate.of(2026, 11, 20),
+                java.time.LocalDateTime.of(2026, 11, 12, 9, 0), java.sql.Date.valueOf("2026-12-01")));
+        assertEquals("2026-11-12T09:00", local.text(MIN));
+        assertEquals("2026-12-01", local.text(MAX));
+        SelectionAggregates mixed = SelectionAggregates.of(Arrays.asList(java.time.LocalDate.of(2026, 11, 20), java.time.LocalTime.of(9, 0)));
+        assertFalse(mixed.applies(MIN));
+        assertEquals("Distinct", mixed.readout(SUM).label());
     }
 
     @Test
