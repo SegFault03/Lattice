@@ -655,6 +655,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         statusRow.setOpaque(false);
         statusRow.add(statusLabel, BorderLayout.CENTER);
         aggregates = new SelectionAggregateReadout(dataTable,
+                (row, column) -> tableModel.grid().typed(dataTable.convertColumnIndexToModel(column), dataTable.getValueAt(row, column)),
                 row -> tableModel.grid().isDeleted(dataTable.convertRowIndexToModel(row)), this::aggregateCopied);
         JPanel east = new JPanel(new WidthAwareBorderLayout(JBUI.scale(12), 0));
         east.setOpaque(false);
@@ -666,13 +667,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             @Override public void actionPerformed(java.awt.event.ActionEvent event) { aggregates.copyShown(); }
         });
         try {
-            // Ctrl+Shift+C is the IDE's Copy Path; inside the grid it copies the footer's aggregate.
-            new com.intellij.openapi.project.DumbAwareAction() {
-                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { aggregates.copyShown(); }
-                @Override public void update(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { event.getPresentation().setEnabled(aggregates.isVisible()); }
-                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() { return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT; }
-            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(SelectionAggregateReadout.COPY), dataTable, clipboardShortcuts);
-        } catch (RuntimeException noActionSystem) { /* previews: the table's own binding */ }
+            // Ctrl+Shift+C is the IDE's Copy Path. A component shortcut lost to it in IntelliJ 2026.3, so the key is
+            // taken ahead of the keymap, and only while the grid or the aggregate chooser has focus.
+            com.intellij.ide.IdeEventQueue.getInstance().addDispatcher(
+                    event -> event instanceof java.awt.event.KeyEvent key && aggregates.copyKey(key), clipboardShortcuts);
+        } catch (RuntimeException noApplication) { /* previews: the table's own binding */ }
         footer.add(statusRow, BorderLayout.CENTER);
         footer.add(validationDetails, BorderLayout.SOUTH);
         tableWorkspace.add(footer, BorderLayout.SOUTH);

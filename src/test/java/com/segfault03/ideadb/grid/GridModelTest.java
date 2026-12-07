@@ -41,6 +41,14 @@ class GridModelTest {
     }
 
     @Test
+    void stagedTextReadsAsTheColumnStoresIt() {
+        GridModel grid = loaded();
+        assertEquals(0, new BigDecimal("1000.00").compareTo((BigDecimal) grid.typed(2, "1000.00")), "aggregates sum a staged DECIMAL edit");
+        assertEquals("ada", grid.typed(1, "ada"));
+        assertEquals("abc", grid.typed(2, "abc"), "text that does not convert stays text");
+    }
+
+    @Test
     void stagedChangesStayOnTheirRowsWhenAnEarlierRowIsRemoved() {
         GridModel grid = loaded();
         grid.edit(2, 1, new CellValue.Present("cyd"));

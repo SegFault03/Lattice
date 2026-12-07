@@ -84,6 +84,21 @@ public final class GridModel {
         return column >= 0 && column < columnMetadata.size() ? columnMetadata.get(column) : null;
     }
 
+    /**
+     * A cell value typed as the column will store it, for reading only (selection aggregates): an edit is staged as the
+     * text the user typed, so "1000.00" in a DECIMAL column reads as a number. Text that does not convert stays text.
+     */
+    public Object typed(int column, Object value) {
+        ColumnMetadata metadata = columnMetadata(column);
+        if (!(value instanceof String) || metadata == null) return value;
+        try {
+            Object typed = CellValueConverter.convert(dialect, metadata, value);
+            return typed == null ? value : typed;
+        } catch (RuntimeException invalidValue) {
+            return value;
+        }
+    }
+
     public int columnIndex(String name) {
         for (int i = 0; i < columns.size(); i++) if (columns.get(i).equalsIgnoreCase(name)) return i;
         return -1;
