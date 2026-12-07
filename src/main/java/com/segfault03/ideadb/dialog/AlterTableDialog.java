@@ -8,11 +8,13 @@ import com.segfault03.ideadb.editor.TableRenameListener;
 import com.segfault03.ideadb.model.*;
 import com.segfault03.ideadb.service.*;
 import com.segfault03.ideadb.ui.DatabaseUi;
+import com.segfault03.ideadb.ui.ErrorBanner;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.sql.Connection;
 import java.util.List;
+import java.util.Map;
 
 /** Reviews a complete batch and applies it on an editor-owned background connection. */
 public class AlterTableDialog extends DialogWrapper {
@@ -25,6 +27,7 @@ public class AlterTableDialog extends DialogWrapper {
     private DatabaseTaskScope previewScope, mutationScope;
     private long revision;
     private boolean applying, loading;
+    private ErrorBanner banner;
 
     public AlterTableDialog(@Nullable Project project, ConnectionConfig config, String databaseName, TableMetadata tableMetadata) {
         super(project, true);
@@ -50,6 +53,7 @@ public class AlterTableDialog extends DialogWrapper {
     @Override public @Nullable JComponent getPreferredFocusedComponent() { return editor.columnList(); }
     @Override protected JComponent createCenterPanel() {
         editor = new AlterTablePanel(config, databaseName, tableMetadata.getName(), tableMetadata.getColumns());
+        banner = new ErrorBanner(project, new java.awt.Insets(10, 4, 0, 4)); editor.setNotice(banner);
         return editor;
     }
     private boolean confirmDiscard() {
@@ -92,7 +96,7 @@ public class AlterTableDialog extends DialogWrapper {
     }
     private void loadColumns() {
         if (applying || loading || isDisposed()) return;
-        cancelPreview(); loading = true; editor.setBusy(true);
+        cancelPreview(); banner.clear(); loading = true; editor.setBusy(true);
         editor.status("Loading columns…", DatabaseUi.Tone.BUSY);
         DatabaseTaskScope scope = DatabaseTaskService.getInstance().newScope(); previewScope = scope;
         scope.submit(() -> {
@@ -121,7 +125,7 @@ public class AlterTableDialog extends DialogWrapper {
                 "Apply " + request.changes().size() + " pending change(s) to '" + tableMetadata.getName() + "'?\n\n"
                         + "Drop: " + String.join(", ", drops) + "\nThese columns and all their values will be permanently deleted.",
                 request.changes().size() == 1 ? "Drop column" : "Apply all changes")) return;
-        cancelPreview(); applying = true; editor.setBusy(true); editor.status("Updating table…", DatabaseUi.Tone.BUSY);
+        cancelPreview(); banner.clear(); applying = true; editor.setBusy(true); editor.status("Updating table…", DatabaseUi.Tone.BUSY);
         mutationScope = DatabaseTaskService.getInstance().newScope();
         mutationScope.submitMutation(() -> {
             try (Connection conn = DatabaseConnectionManager.getInstance().openConnection(config)) {
@@ -156,10 +160,10 @@ public class AlterTableDialog extends DialogWrapper {
                         tableMetadata.setColumns(loaded);
                         editor.recoverBatch(loaded, completed, request.tableName());
                     } else editor.requireReload();
-                    editor.status("Batch stopped · Review remaining changes", DatabaseUi.Tone.ERROR);
-                    Messages.showErrorDialog(project, message(error) + "\n\n"
-                            + (loaded == null ? "Metadata could not be refreshed. Reload columns before retrying."
-                            : "The current schema has been refreshed. Completed changes are no longer pending. Review the remaining batch before retrying."), "Database Operation Failed");
+                    // Completed changes are no longer pending; the footer says what to do with the rest.
+                    editor.holdStatus(loaded == null ? "Columns not reloaded · Reload before retrying" : "Completed changes applied · Review the rest and retry",
+                            DatabaseUi.Tone.ERROR);
+                    banner.error(null, "Batch stopped", message(error), loaded == null ? Map.of("Reload columns", this::loadColumns) : Map.of());
                 });
             }
         });

@@ -135,8 +135,7 @@ public class SqlCardToolbarStateJavaFixtureTest extends H2SqlFixtureTestCase {
         myFixture.getEditor().getCaretModel().moveToOffset(3);
         List<String> ran = new ArrayList<>(), errors = new ArrayList<>();
         SqlRunActionSupport.setConsoleRunnerForTests((config, db, sql) -> ran.add(sql), getTestRootDisposable());
-        com.intellij.openapi.ui.TestDialogManager.setTestDialog(message -> { errors.add(message); return com.intellij.openapi.ui.Messages.OK; },
-                getTestRootDisposable());
+        SqlRunActionSupport.setRefusalsForTests(errors::add, getTestRootDisposable());
         perform(RUN, null);
         assertEquals(List.of(SqlRunActionSupport.RUN_REFUSAL), errors);
         assertEquals(List.of(), ran);

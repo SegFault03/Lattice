@@ -4,18 +4,22 @@ import com.intellij.icons.AllIcons;
 import com.intellij.ui.ColoredTreeCellRenderer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.RowIcon;
+import com.segfault03.ideadb.model.ConnectionConfig;
+import com.segfault03.ideadb.model.Environment;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.*;
 import javax.swing.tree.DefaultMutableTreeNode;
 
 public class DatabaseTreeCellRenderer extends ColoredTreeCellRenderer {
+    private ConnectionArrival.Frame arrival;
 
     @Override
     public void customizeCellRenderer(@NotNull JTree tree, Object value, boolean selected, boolean expanded,
                                       boolean leaf, int row, boolean hasFocus) {
         setToolTipText(null);
         getAccessibleContext().setAccessibleDescription(null);
+        arrival = null;
         if (!(value instanceof DefaultMutableTreeNode)) {
             return;
         }
@@ -43,13 +47,27 @@ public class DatabaseTreeCellRenderer extends ColoredTreeCellRenderer {
                 break;
 
             case CONNECTION:
-                String product = data.getConnectionConfig() == null ? "" : " · " + data.getConnectionConfig().getType().getDisplayName();
-                setToolTipText(data.getName() + product + (data.isConnected()
-                        ? " · Connected · Expand to browse databases" : data.isLoaded()
+                ConnectionConfig config = data.getConnectionConfig();
+                Environment environment = config == null ? Environment.NONE : config.getEnvironment();
+                // Status comes only from what Lattice already knows: an open session, or the last open having failed.
+                boolean unreachable = !data.isConnected() && node.getChildCount() > 0
+                        && ((DefaultMutableTreeNode) node.getFirstChild()).getUserObject() instanceof TreeNodeData child
+                        && child.getType() == TreeNodeData.NodeType.ERROR;
+                String product = config == null ? "" : " · " + config.getType().getDisplayName();
+                String place = environment == Environment.NONE ? "" : " · " + environment.getDisplayName();
+                setToolTipText(data.getName() + product + place + (data.isConnected()
+                        ? " · Connected · Expand to browse databases" : unreachable
+                        ? " · Unreachable · Refresh to retry" : data.isLoaded()
                         ? " · Disconnected · Cached metadata · Refresh to connect" : " · Disconnected · Expand to connect"));
                 setIcon(new RowIcon(Icons.DATABASE, data.isConnected() ? Icons.PLUG_CONNECTED : Icons.PLUG_DISCONNECTED));
                 appendName(tree, data, data.getName(), data.isConnected() ? SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
+                if (unreachable) append("  Unreachable", SimpleTextAttributes.ERROR_ATTRIBUTES);
+                // Local is the quiet default; every other environment is named beside the connection.
+                if (environment != Environment.NONE && environment != Environment.LOCAL)
+                    append("  " + environment.tag(), new SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, DatabaseUi.environmentColor(environment)));
                 getAccessibleContext().setAccessibleDescription(getToolTipText());
+                if (config != null && tree.getClientProperty(ConnectionArrival.PROPERTY) instanceof ConnectionArrival arrivals)
+                    arrival = arrivals.frame(config.getId());
                 break;
 
             case DATABASE:
@@ -124,6 +142,25 @@ public class DatabaseTreeCellRenderer extends ColoredTreeCellRenderer {
                     + " · Cached metadata · Disconnected · Refresh to reconnect");
             getAccessibleContext().setAccessibleDescription(getToolTipText());
             if (getIcon() != null) setIcon(com.intellij.openapi.util.IconLoader.getTransparentIcon(getIcon(), 0.4f));
+        }
+    }
+
+    /** A newly added connection paints over a fading accent tint, rising into place as it fades in. */
+    @Override protected void paintComponent(java.awt.Graphics graphics) {
+        if (arrival == null) { super.paintComponent(graphics); return; }
+        java.awt.Graphics2D g = (java.awt.Graphics2D) graphics.create();
+        try {
+            java.awt.Color accent = ConnectionArrival.ACCENT;
+            g.setColor(new java.awt.Color(accent.getRed(), accent.getGreen(), accent.getBlue(), Math.round(255 * arrival.tint())));
+            g.fillRect(0, 0, getWidth(), getHeight());
+            g.translate(0, com.intellij.util.ui.JBUI.scale(arrival.dy()));
+            g.setComposite(java.awt.AlphaComposite.SrcOver.derive(arrival.alpha()));
+            // The renderer's own background would cover the tint; the tree has already painted the row beneath.
+            boolean opaque = isOpaque();
+            setOpaque(false);
+            try { super.paintComponent(g); } finally { setOpaque(opaque); }
+        } finally {
+            g.dispose();
         }
     }
 

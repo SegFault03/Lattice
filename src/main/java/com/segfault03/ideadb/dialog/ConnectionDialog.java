@@ -6,13 +6,13 @@ import com.segfault03.ideadb.provider.DatabaseProviders;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import com.intellij.ui.JBColor;
 import com.intellij.icons.AllIcons;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBScrollPane;
 import com.segfault03.ideadb.ui.DatabaseUi;
+import com.segfault03.ideadb.ui.ErrorBanner;
 import com.segfault03.ideadb.ui.VisibleCardPanel;
 import java.awt.datatransfer.StringSelection;
 import com.intellij.ui.components.JBLabel;
@@ -22,6 +22,7 @@ import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.model.ConnectionTestResult;
 import com.segfault03.ideadb.model.DatabaseType;
 import com.segfault03.ideadb.model.HsqlMode;
+import com.segfault03.ideadb.model.Environment;
 import com.segfault03.ideadb.model.DriverSource;
 import com.segfault03.ideadb.model.InstalledDriver;
 import com.segfault03.ideadb.service.DriverCatalog;
@@ -39,10 +40,12 @@ import java.awt.*;
 import java.awt.event.ItemEvent;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 public class ConnectionDialog extends DialogWrapper {
+    private static final String DRIVER = "driver", TEST = "test";
     private final @Nullable Project project;
     private final ConnectionConfig config;
     private final boolean showUrlPreview;
@@ -63,6 +66,7 @@ public class ConnectionDialog extends DialogWrapper {
     private final ActionLink driverToggle = new ActionLink("Driver options");
     private final JBLabel driverSummary = new JBLabel();
     private boolean uiInitialized;
+    private boolean refitQueued;
     private JComboBox<DriverSource> driverSourceCombo;
     private JComboBox<InstalledDriver> bundledDriverCombo;
     private JComboBox<String> driverVersionCombo;
@@ -104,6 +108,7 @@ public class ConnectionDialog extends DialogWrapper {
 
     // HSQLDB fields
     private JComboBox<HsqlMode> hsqlModeCombo;
+    private JComboBox<Environment> environmentCombo;
     private TextFieldWithBrowseButton hsqlFileField;
     private JBTextField hsqlMemNameField;
     private JBTextField hsqlServerHostField;
@@ -123,6 +128,7 @@ public class ConnectionDialog extends DialogWrapper {
     private JBLabel urlPreviewLabel;
     private final JButton testButton = new JButton("Test connection");
     private final JBLabel testStatusLabel = new JBLabel("");
+    private ErrorBanner banner;
 
     public ConnectionDialog(@Nullable Project project, ConnectionConfig config) {
         this(project, config, false);
@@ -173,6 +179,9 @@ public class ConnectionDialog extends DialogWrapper {
         topPanel.addSection(0, "Data source");
         nameField = ConnectionFormPanel.width(DatabaseInputs.textField(), 360);
         topPanel.addRow(1, "Name:", nameField, false);
+        environmentCombo = ConnectionFormPanel.width(DatabaseInputs.comboBox(Environment.values()), 220);
+        environmentCombo.setToolTipText("Shown beside the connection in the explorer and in Search Everywhere");
+        topPanel.addRow(2, "Environment:", environmentCombo, false);
         typeCombo = ConnectionFormPanel.width(DatabaseInputs.comboBox(DatabaseType.values()), 220);
         // Keep one selection model for saved values, URL detection, and provider switching.
         // The visible selector lives in the left-hand source panel.
@@ -298,7 +307,7 @@ public class ConnectionDialog extends DialogWrapper {
         driverJarField.addBrowseFolderListener(null, FileChooserDescriptorFactory.createSingleFileDescriptor("jar").withTitle("Select JDBC Driver JAR"));
         driverCards.add(driverJarField, DriverSource.LOCAL_JAR.name());
         driverForm.addRow(1, "", driverCards, false);
-        driverStatusLabel.setForeground(JBColor.namedColor("Label.infoForeground", new JBColor(0x63666C, 0xB5B8BD)));
+        driverStatusLabel.setForeground(com.segfault03.ideadb.ui.DatabaseUi.SECONDARY_TEXT);
         driverForm.addRow(2, "", driverStatusLabel, false);
         driverDetails = driverForm;
         driverBody.add(driverDetails, BorderLayout.CENTER);
@@ -358,19 +367,41 @@ public class ConnectionDialog extends DialogWrapper {
         });
     }
 
+    /** Changes the dialog's one banner (driver or test failure) and refits the window around it. */
+    private void showBanner(Runnable change) {
+        if (banner == null) return;
+        boolean wasVisible = banner.isVisible();
+        change.run();
+        if (wasVisible || banner.isVisible()) refreshFormSize();
+    }
+
     private void refreshFormSize() {
         if (!uiInitialized) return;
         rootPanel.revalidate();
         rootPanel.repaint();
         Window window = getWindow();
-        if (window != null) {
-            window.setMinimumSize(null);
-            Dimension preferred = window.getPreferredSize();
-            window.setMinimumSize(new Dimension(JBUI.scale(740), preferred.height));
-            if (!window.isShowing()) window.pack();
-            else
-                window.setSize(Math.max(window.getWidth(), JBUI.scale(740)), preferred.height);
+        if (window == null) return;
+        if (!window.isShowing()) {
+            fitWindow(window);
+            return;
         }
+        // Several state changes (driver discovery, combo refills) each ask for a refit. Fit once after they settle:
+        // resizing a shown window to an intermediate height can leave the native window short on X11.
+        if (refitQueued) return;
+        refitQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            refitQueued = false;
+            if (!isDisposed()) fitWindow(window);
+        });
+    }
+
+    private void fitWindow(Window window) {
+        window.setMinimumSize(null);
+        Dimension preferred = window.getPreferredSize();
+        window.setMinimumSize(new Dimension(JBUI.scale(740), preferred.height));
+        if (!window.isShowing()) window.pack();
+        else if (window.getHeight() != preferred.height || window.getWidth() < JBUI.scale(740))
+            window.setSize(Math.max(window.getWidth(), JBUI.scale(740)), preferred.height);
     }
 
     @Override
@@ -380,7 +411,11 @@ public class ConnectionDialog extends DialogWrapper {
         testStatusLabel.setFont(testStatusLabel.getFont().deriveFont(Font.PLAIN));
         testStatusLabel.setBorder(JBUI.Borders.empty(6, 0, 0, 0));
         testStatusLabel.setVisible(false);
-        south.add(testStatusLabel, BorderLayout.NORTH);
+        banner = new ErrorBanner(project, new Insets(8, 0, 0, 0));
+        JPanel notices = new JPanel(new BorderLayout());
+        notices.add(banner, BorderLayout.NORTH);
+        notices.add(testStatusLabel, BorderLayout.SOUTH);
+        south.add(notices, BorderLayout.NORTH);
         testButton.addActionListener(e -> doTestConnection());
         JPanel actions = new JPanel(new BorderLayout(JBUI.scale(12), JBUI.scale(6)));
         actions.setBorder(BorderFactory.createCompoundBorder(
@@ -665,6 +700,7 @@ public class ConnectionDialog extends DialogWrapper {
         ConnectionConfig c = new ConnectionConfig();
         c.setId(config.getId());
         c.setName(nameField != null ? nameField.getText().trim() : config.getName());
+        c.setEnvironment(environmentCombo != null ? (Environment) environmentCombo.getSelectedItem() : config.getEnvironment());
         DatabaseType type = (DatabaseType) typeCombo.getSelectedItem();
         c.setType(type);
         DriverSource driverSource = (DriverSource) driverSourceCombo.getSelectedItem();
@@ -939,6 +975,7 @@ public class ConnectionDialog extends DialogWrapper {
         driverProgressBar.setVisible(!listOnly);
         testButton.setEnabled(false); setOKActionEnabled(false);
         refreshFormSize();
+        showBanner(() -> banner.clear(DRIVER));
         setDriverStatus(listOnly ? "Loading versions from Maven Central..." : "Downloading and verifying " + version + "...");
         driverTask = com.segfault03.ideadb.service.DatabaseTaskService.getInstance().submit(() -> {
             String error = null; java.util.List<String> versions = null;
@@ -977,7 +1014,9 @@ public class ConnectionDialog extends DialogWrapper {
                 }
                 refreshFormSize();
                 if (failure != null) { setDriverStatus(listOnly ? "Could not load versions; enter a version or retry." : "Download failed; use a local JAR or retry.");
-                    driverStatusLabel.setIcon(com.intellij.icons.AllIcons.General.Error); Messages.showErrorDialog(failure, "JDBC Driver"); }
+                    driverStatusLabel.setIcon(com.intellij.icons.AllIcons.General.Error);
+                    showBanner(() -> banner.error(DRIVER, listOnly ? "Could not load driver versions" : "Driver download failed", failure,
+                            Map.of("Retry", () -> runDriverAction(listOnly)))); }
             });
         });
     }
@@ -1035,9 +1074,12 @@ public class ConnectionDialog extends DialogWrapper {
     private void doTestConnection() {
         if (driverBusy || connectionBusy || !testButton.isEnabled() || isDisposed()) return;
         if (customUrlRadio.isSelected() && customUrlField.getText().trim().isEmpty()) {
-            Messages.showErrorDialog("Enter a JDBC URL before testing the connection.", "Invalid Connection");
+            // The same field error OK shows; tracking clears it once a URL is entered.
+            setErrorInfoAll(List.of(new ValidationInfo("Enter a JDBC URL", customUrlField)));
+            startTrackingValidation();
             return;
         }
+        showBanner(() -> banner.clear(TEST));
         ConnectionConfig temp = createTempConfig();
         DatabaseType originalType = temp.getType();
         ConnectionConfig requested = temp.copy();
@@ -1080,9 +1122,9 @@ public class ConnectionDialog extends DialogWrapper {
                         testStatusLabel.setToolTipText("Driver: " + result.getDriverName() + " " + result.getDriverVersion() + "; " + result.getResponseTimeMs() + " ms");
 
                     } else {
-                        DatabaseUi.status(testStatusLabel, "Connection failed · Check the settings", DatabaseUi.Tone.ERROR);
+                        DatabaseUi.status(testStatusLabel, "Settings kept · Edit them and test again", DatabaseUi.Tone.ERROR);
                         testStatusLabel.setToolTipText(result.getSummaryMessage());
-                        Messages.showErrorDialog(result.getSummaryMessage(), "Connection Failed");
+                        showBanner(() -> banner.error(TEST, "Connection failed", result.getErrorMessage(), Map.of("Test again", this::doTestConnection)));
                     }
                 });
         });
@@ -1090,6 +1132,7 @@ public class ConnectionDialog extends DialogWrapper {
 
     private void loadValues() {
         nameField.setText(config.getName());
+        environmentCombo.setSelectedItem(config.getEnvironment());
         typeCombo.setSelectedItem(config.getType());
         dbTypeCardLayout.show(dbTypeCardPanel, DatabaseProviders.get(config.getType()).connectionForm().name());
 
@@ -1144,6 +1187,7 @@ public class ConnectionDialog extends DialogWrapper {
     private void saveValues() {
         ConnectionConfig temp = createTempConfig();
         config.setName(temp.getName());
+        config.setEnvironment(temp.getEnvironment());
         config.setType(temp.getType());
         config.setHsqlMode(temp.getHsqlMode());
         config.setHost(temp.getHost());

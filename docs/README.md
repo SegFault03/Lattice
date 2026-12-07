@@ -6,6 +6,8 @@ All commands run from the repository root unless a guide says otherwise.
 |---|---|
 | [Database providers](DATABASE_PROVIDERS.md) | Architecture, extension steps, connection ownership and validation |
 | [Contributing](CONTRIBUTING.md) | Build requirements, tests and development practices |
+| [Table editor](TABLE_EDITOR.md) | Reading, sorting, filtering, finding, editing, copy and paste, undo and the record view in the table data editor |
+| [Table editor testing](testing/TABLE_EDITOR_TESTING.md) | Automated coverage, headless renders and the manual real-IDE checklist for the table editor, with an H2 fixture |
 | [SQL editor support](SQL_EDITOR.md) | Dialect-aware SQL highlighting, completion and hover in `.sql` files and Java and Kotlin strings, connection choice, settings and how to turn it off |
 | [Cloud builds](CLOUD_BUILDS.md) | Known failures in cloud sessions (rate limits, mirrors, UI fixtures) and their fixes |
 | [CI test groups](CI_TESTING.md) | Required reading before CI edits, maintenance conventions, suite ownership and release gates |

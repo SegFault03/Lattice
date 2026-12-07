@@ -4,6 +4,40 @@ Patch notes are selected by the exact release version, including prerelease suff
 
 ## [Unreleased]
 
+### Safety and data
+
+- Drop, truncate and delete confirmations default to Cancel, so Enter never runs them.
+- SQL NULL and DEFAULT keep their italic marker in selected, modified and new rows, so they never read as the text `NULL`.
+- CSV export writes NULL as an empty field and an empty string as `""`.
+- A script run that stops at an error can resume at the failed statement.
+- The cell context menu adds Inspect and Delete row.
+- The inspector has a **Record** tab beside **Cell** (Shift+Enter in the grid, or **Show Record** in the cell menu): every field of the selected row with its type, editable and staged like a grid edit, a field filter, and Alt+Up / Alt+Down for the previous or next record.
+- **Undo** and **Redo** (the IDE's Undo/Redo shortcuts in the grid, and named items in the cell menu) step through staged edits one action at a time; **Undo To** takes back several steps at once. History clears on Commit, Revert and reload.
+- **Find** (Ctrl+F in the table editor) highlights matches on the loaded page, counts them, steps with Enter and Shift+Enter, can show matching rows only, and offers to search all rows through WHERE when the page has no match. The cell menu's **Filter** and **Exclude** add the cell's value to WHERE, with IS NULL and IS NOT NULL for NULL cells.
+- Copy selected cells as TSV (Ctrl+C) or, from **Copy As**, CSV, Markdown, JSON, SQL INSERT or SQL UPDATE. **Paste** (Ctrl+V) fills cells from the selected one and **Paste as New Rows** (Ctrl+Shift+V in the grid) adds rows; pasted values stay staged until Commit, and the footer counts anything skipped.
+- Errors in Lattice offer **Report to Lattice on GitHub**, which opens a prefilled issue to review before submitting.
+
+### Responsiveness and accessibility
+
+- Saving or removing a connection no longer blocks the IDE while the system keychain responds.
+- Closing the script dialog during a run no longer waits for the driver's cancel.
+- Grid columns fit their values once rows first load into a table that opened empty.
+- Hints and secondary text meet 4.5:1 contrast in light and dark themes.
+- A disabled **Stage change** no longer looks like an available action.
+
+### Explorer and console
+
+- Lattice no longer opens a welcome tab. The explorer is home: with no connections it links each data source to its connection dialog, and a collapsible **Recent** section above the tree reopens the last tables, views, consoles and SQL scripts of the project. The explorer's help button opens What's New.
+- Search Everywhere has a **Lattice** tab for recent items, tables in loaded schemas and connections. Enter opens; Alt+Enter opens a SQL console.
+- Connections can be tagged local, development, staging or production; the explorer shows the tag beside the connection, and marks a connection whose last open failed as Unreachable.
+- Explorer errors (a failed connection, SQL that could not be generated, a failed create or drop) appear in a banner above the tree with Retry, Edit connection and Details instead of a modal dialog.
+- A newly added connection rises into the explorer under a brief accent tint; nothing moves with a screen reader or in a remote desktop session.
+- Run SQL script files from a connection, schema or table's context menu, the SQL console toolbar or a table's options menu. The dialog checks the script offline against the cached schema, previews it with problems marked on their lines, and runs it statement by statement with a run log of each result. Choose to stop or continue after an error, or run everything in one transaction that rolls back on error. MySQL `DELIMITER` lines are supported.
+
+### SQL editor
+
+- Complete, color and check SQL for a MySQL connection whose URL names no database: every user database is read, an unqualified table resolves when only one database holds it (several are reported as ambiguous), completion inserts `database.table`, and `USE database;` switches the database for the statements after it.
+
 ## [0.2.0-alpha]
 
 ### SQL editor

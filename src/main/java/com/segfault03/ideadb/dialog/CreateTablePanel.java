@@ -43,6 +43,7 @@ public final class CreateTablePanel extends JPanel {
     private final JButton cancel = new JButton("Cancel");
     private final JLabel heading = new JLabel(), position = new JLabel(), count = new WrappingLabel("");
     private final JLabel summary = new JLabel(), status = new WrappingLabel("Ready"), empty = new JLabel("No matching columns");
+    private final JPanel notice = panel(new BorderLayout());
     private final JTextPane sql = new JTextPane();
     private final JPanel form = vertical();
     private final Map<Component, Boolean> enabled = new IdentityHashMap<>();
@@ -74,7 +75,8 @@ public final class CreateTablePanel extends JPanel {
         add(header(), BorderLayout.NORTH);
         JPanel body = panel(new BorderLayout()); body.add(tableIdentity(), BorderLayout.NORTH);
         JPanel workspace = panel(new BorderLayout()); workspace.add(sidebar(), BorderLayout.WEST); workspace.add(inspector(), BorderLayout.CENTER);
-        body.add(workspace, BorderLayout.CENTER); add(body, BorderLayout.CENTER); add(footer(), BorderLayout.SOUTH);
+        body.add(workspace, BorderLayout.CENTER); add(body, BorderLayout.CENTER);
+        JPanel south = panel(new BorderLayout()); south.add(notice, BorderLayout.NORTH); south.add(footer(), BorderLayout.CENTER); add(south, BorderLayout.SOUTH);
         DocumentListener edits = listener(this::edited);
         for (JTextField field : List.of(tableName, name, length, defaultValue)) field.getDocument().addDocumentListener(edits);
         if (type.isEditable()) ((JTextField)type.getEditor().getEditorComponent()).getDocument().addDocumentListener(edits);
@@ -246,6 +248,8 @@ public final class CreateTablePanel extends JPanel {
         list.repaint();
     }
     public void status(String message, DatabaseUi.Tone tone) { DatabaseUi.status(status,message,tone); }
+    /** Holds the dialog's error banner just above the footer. */
+    public void setNotice(JComponent banner) { notice.removeAll(); notice.add(banner, BorderLayout.CENTER); }
     public void setBusy(boolean busy) {
         if (this.busy == busy) return;
         this.busy = busy;

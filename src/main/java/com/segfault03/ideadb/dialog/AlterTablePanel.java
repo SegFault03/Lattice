@@ -37,6 +37,7 @@ public final class AlterTablePanel extends JPanel {
     private final JLabel heading = new JLabel(), badge = new JLabel(), summary = new JLabel("No pending changes");
     private final JLabel columnCount = new WrappingLabel("0 columns"), empty = new JLabel("No matching columns", SwingConstants.CENTER);
     private final JLabel status = new WrappingLabel("No pending changes");
+    private final JPanel notice = panel(new BorderLayout());
     private final JLabel hint = new WrappingLabel(" ");
     private final JTextPane sql = new JTextPane();
     private final JPanel definition = vertical(), values = vertical(), warnings = vertical();
@@ -57,6 +58,8 @@ public final class AlterTablePanel extends JPanel {
     private Prepared prepared;
     private String problem;
     private boolean binding, busy, recoveryRequired;
+    // A consequence line kept over "Ready to apply" until the batch it describes changes.
+    private String held; private DatabaseUi.Tone heldTone; private TableAlterationBatch heldFor;
     private final Map<Component, Boolean> enabled = new IdentityHashMap<>();
 
     public record Prepared(TableAlterationBatch batch, List<String> statements) {
@@ -144,7 +147,7 @@ public final class AlterTablePanel extends JPanel {
         stack(detail, createPreview());
         JScrollPane detailScroll = TableDialogLayout.inspector(detail);
         body.add(detailScroll, BorderLayout.CENTER); add(body, BorderLayout.CENTER);
-        add(createFooter(), BorderLayout.SOUTH);
+        JPanel south = panel(new BorderLayout()); south.add(notice, BorderLayout.NORTH); south.add(createFooter(), BorderLayout.CENTER); add(south, BorderLayout.SOUTH);
 
         DocumentListener edits = new DocumentListener() {
             public void insertUpdate(DocumentEvent e) { edited(); }
@@ -312,6 +315,7 @@ public final class AlterTablePanel extends JPanel {
             problem = "This database does not support one of the pending operations.";
         if (recoveryRequired) problem = "Reload columns before retrying; the database state could not be refreshed.";
         if (problem == null) batch = candidate;
+        if (held != null && heldFor != null && !Objects.equals(batch, heldFor)) held = null;
         boolean pending = dirty();
         badge.setText(tableMode ? !tableDraft.trim().equals(tableName) ? "Renamed" : "" : selected == null ? "" : selected.dropped ? "To be dropped"
                 : selected.original == null ? "New" : draftChanged(selected) ? "Modified" : "");
@@ -334,21 +338,29 @@ public final class AlterTablePanel extends JPanel {
         hint.setText(TableAlteration.numeric(currentType) ? "Precision, scale · for example 10, 2"
                 : original != null ? "Original type: " + original.getFormattedType() : "Maximum number of characters or bytes.");
         com.segfault03.ideadb.sql.view.SqlSwingHighlighter.message(sql, problem != null && pending ? problem : pending ? "Preparing SQL preview…" : "Edit columns to preview the complete batch.");
-        DatabaseUi.status(status, pending && problem != null ? problem : pending ? "Preparing batch preview…" : "Ready", pending && problem != null ? DatabaseUi.Tone.ERROR : DatabaseUi.Tone.NORMAL);
+        if (held != null && problem == null) DatabaseUi.status(status, held, heldTone);
+        else DatabaseUi.status(status, pending && problem != null ? problem : pending ? "Preparing batch preview…" : "Ready", pending && problem != null ? DatabaseUi.Tone.ERROR : DatabaseUi.Tone.NORMAL);
         columnList.repaint(); changed.run();
     }
     public boolean needsPreview() { return !busy && batch != null && !batch.changes().isEmpty() && !recoveryRequired; }
     public void showPreview(TableAlterationBatch request, List<String> statements) {
         if (!needsPreview() || !request.equals(batch)) return;
         prepared = new Prepared(request, statements); sql.setText(String.join("\n", statements)); sql.setCaretPosition(0);
-        highlightSql(); apply.setEnabled(true); DatabaseUi.status(status, "Ready to apply · " + statements.size() + " SQL statement" + (statements.size() == 1 ? "" : "s"), DatabaseUi.Tone.NORMAL);
+        highlightSql(); apply.setEnabled(true);
+        if (held != null && heldFor == null) heldFor = request;
+        if (held != null && request.equals(heldFor)) DatabaseUi.status(status, held, heldTone);
+        else { held = null; DatabaseUi.status(status, "Ready to apply · " + statements.size() + " SQL statement" + (statements.size() == 1 ? "" : "s"), DatabaseUi.Tone.NORMAL); }
     }
     public void previewFailed(TableAlterationBatch request, String message) {
         if (!Objects.equals(request, batch) || busy) return;
         prepared = null; apply.setEnabled(false); com.segfault03.ideadb.sql.view.SqlSwingHighlighter.message(sql, "Batch preview unavailable. Reload columns or correct the values to retry.");
         DatabaseUi.status(status, message, DatabaseUi.Tone.ERROR);
     }
-    public void status(String message, DatabaseUi.Tone tone) { DatabaseUi.status(status, message, tone); }
+    public void status(String message, DatabaseUi.Tone tone) { held = null; DatabaseUi.status(status, message, tone); }
+    /** Like {@link #status}, but kept through the preview that follows, until the user changes the batch. */
+    public void holdStatus(String message, DatabaseUi.Tone tone) { status(message, tone); held = message; heldTone = tone; heldFor = null; }
+    /** Holds the dialog's error banner just above the footer. */
+    public void setNotice(JComponent banner) { notice.removeAll(); notice.add(banner, BorderLayout.CENTER); }
     public void setBusy(boolean value) {
         busy = value;
         if (value) disable(this);

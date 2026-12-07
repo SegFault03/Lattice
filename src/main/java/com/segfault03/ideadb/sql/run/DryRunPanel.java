@@ -12,6 +12,7 @@ import com.intellij.ui.components.JBTextArea;
 import com.intellij.util.ui.JBUI;
 import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.service.DryRunResult;
+import com.segfault03.ideadb.ui.ErrorBanner;
 import com.segfault03.ideadb.ui.DatabaseUi;
 import com.segfault03.ideadb.ui.Icons;
 import org.jetbrains.annotations.NotNull;
@@ -23,6 +24,7 @@ import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.FlowLayout;
+import java.awt.Insets;
 import java.awt.datatransfer.StringSelection;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +46,7 @@ public final class DryRunPanel extends JPanel {
     private String bannerString = "";
     private String noteString = "";
     private final JBLabel badge = new JBLabel();
+    private final ErrorBanner refusal;
     private final JBTextArea body = readOnlyArea();
     private final JButton copy = DatabaseUi.action("Copy", AllIcons.Actions.Copy, "Copy the plan or the result");
     private final JButton rerun = DatabaseUi.action("Re-run", AllIcons.Actions.Refresh, "Run the same statement again with the same values");
@@ -60,6 +63,7 @@ public final class DryRunPanel extends JPanel {
         super(new BorderLayout());
         this.project = project;
         this.config = config;
+        refusal = new ErrorBanner(project, new Insets(0, 12, 8, 12));
         connection.setIcon(Icons.dataSource(config.getType(), 16));
         connection.setText(config.getName());
         connection.setFont(connection.getFont().deriveFont(Font.BOLD));
@@ -95,7 +99,10 @@ public final class DryRunPanel extends JPanel {
         body.setOpaque(true);
         body.setBorder(JBUI.Borders.empty(6, 12));
         center.add(new JBScrollPane(body), BorderLayout.CENTER);
-        add(header, BorderLayout.NORTH);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(header, BorderLayout.NORTH);
+        top.add(refusal, BorderLayout.SOUTH);
+        add(top, BorderLayout.NORTH);
         add(center, BorderLayout.CENTER);
 
         copy.addActionListener(event -> CopyPasteManager.getInstance().setContents(new StringSelection(copyText())));
@@ -125,11 +132,17 @@ public final class DryRunPanel extends JPanel {
         if (rerun.isEnabled() && rerunHandler != null) rerunHandler.run();
     }
 
+    /** Re-run found another dry run on this connection; the shown result stays. */
+    void showAlreadyRunning() {
+        refusal.warning(null, DryRunRunner.ALREADY_RUNNING, null, Map.of());
+    }
+
     /** True from {@link #showRunning} until {@link #show}. */
     public boolean isRunning() { return running; }
 
     public void showRunning(@NotNull SqlRunTarget target, @NotNull String kindLabel, @NotNull Map<String, SqlParameterValue> values) {
         running = true;
+        refusal.clear();
         literalSql = literal(target, values);
         List<String> lines = new ArrayList<>();
         String schema = config.getDatabaseName();

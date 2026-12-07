@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.model.TableMetadata;
+import com.segfault03.ideadb.state.RecentItemsState;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Map;
@@ -42,20 +43,38 @@ public class DatabaseEditorManager implements com.intellij.openapi.Disposable {
         boolean reopen=oldFile!=null && FileEditorManager.getInstance(project).isFileOpen(oldFile);
         if(reopen) FileEditorManager.getInstance(project).closeFile(oldFile);
         boolean moved=com.segfault03.ideadb.state.TableDraftState.getInstance(project).move(oldKey,newKey);
-        if(!moved) com.intellij.openapi.ui.Messages.showWarningDialog(project,"Pending edits for both table names were preserved. Resolve the existing destination draft before restoring the renamed table's draft.","Draft Conflict");
+        // The renamed table's tab is already closed, so the conflict has no surface of its own.
+        if(!moved) com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("Lattice tables")
+                .createNotification("Draft conflict","Pending edits for both table names were preserved. Resolve the existing draft for '"
+                        +com.intellij.openapi.util.text.StringUtil.escapeXmlEntities(renamed.getName())+"' before restoring the renamed table's draft.",com.intellij.notification.NotificationType.WARNING).notify(project);
         if(reopen && moved) openTableData(config,database,renamed);
     }
 
-    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata) {
+    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata) { openTableData(config, databaseName, tableMetadata, null); }
+
+    /**
+     * Opens the table, or the tab already showing it, and applies {@code navigation} there. The jump is recorded as a
+     * navigation, so the IDE's Back returns to the tab it came from.
+     */
+    public void openTableData(ConnectionConfig config, String databaseName, TableMetadata tableMetadata, com.segfault03.ideadb.ui.TableNavigation navigation) {
         String key = "table:" + config.getId() + ":" + databaseName + ":" + tableMetadata.getName();
+        RecentItemsState.getInstance(project).record(RecentItemsState.Item.table(config.getId(), databaseName,
+                tableMetadata.getCatalog(), tableMetadata.getSchema(), tableMetadata.getName(), tableMetadata.getType()));
         ApplicationManager.getApplication().invokeLater(() -> {
             if(disposed || project.isDisposed()) return;
             DatabaseVirtualFile vf = openFiles.get(key);
-            if (vf == null || !FileEditorManager.getInstance(project).isFileOpen(vf)) {
-                vf = new TableDataVirtualFile(config, databaseName, tableMetadata);
+            boolean open = vf instanceof TableDataVirtualFile && FileEditorManager.getInstance(project).isFileOpen(vf);
+            if (!open) {
+                vf = new TableDataVirtualFile(config, databaseName, tableMetadata, navigation);
                 openFiles.put(key, vf);
             }
-            new OpenFileDescriptor(project, vf).navigate(true);
+            DatabaseVirtualFile target = vf;
+            if (navigation == null) { new OpenFileDescriptor(project, target).navigate(true); return; }
+            com.intellij.openapi.command.CommandProcessor.getInstance().executeCommand(project, () -> {
+                com.intellij.openapi.fileEditor.ex.IdeDocumentHistory.getInstance(project).includeCurrentCommandAsNavigation();
+                new OpenFileDescriptor(project, target).navigate(true);
+            }, "Go to Referenced Row", null);
+            if (open && ((TableDataVirtualFile) target).getPanel() != null) ((TableDataVirtualFile) target).getPanel().navigate(navigation);
         });
     }
 
@@ -64,6 +83,7 @@ public class DatabaseEditorManager implements com.intellij.openapi.Disposable {
     /** With {@code run}, the console also runs {@code initialSql} as soon as it can. */
     public void openConsole(ConnectionConfig config, String initialDb, String initialSql, boolean run) {
         String key = "console:" + config.getId() + ":" + (initialDb != null ? initialDb : "");
+        RecentItemsState.getInstance(project).record(RecentItemsState.Item.console(config.getId(), initialDb));
         ApplicationManager.getApplication().invokeLater(() -> {
             if (disposed || project.isDisposed()) return;
             DatabaseVirtualFile vf = openFiles.get(key);
@@ -90,19 +110,6 @@ public class DatabaseEditorManager implements com.intellij.openapi.Disposable {
     @Override public void dispose() {
         disposed=true; openFiles.clear(); tasks.cancelPending();
         ApplicationManager.getApplication().executeOnPooledThread(tasks::close);
-    }
-
-    public void openWelcome() {
-        String key = "welcome:root";
-        ApplicationManager.getApplication().invokeLater(() -> {
-            if(disposed || project.isDisposed()) return;
-            DatabaseVirtualFile vf = openFiles.get(key);
-            if (vf == null || !FileEditorManager.getInstance(project).isFileOpen(vf)) {
-                vf = new WelcomeVirtualFile();
-                openFiles.put(key, vf);
-            }
-            new OpenFileDescriptor(project, vf).navigate(true);
-        });
     }
 
     public void openReleaseNotes() {

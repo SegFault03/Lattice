@@ -169,6 +169,9 @@ def check_workflow(workflow, catalog=None):
                     if re.search(r'\|\||&&|[;<>]', line):
                         raise ValueError(f'{group}: execute the shared runner without shell overrides')
                     continue
+                # Every Gradle job resolves Maven Central through mirrors (scripts/install-gradle-mirror.py).
+                if line == 'python scripts/install-gradle-mirror.py':
+                    continue
                 if group == 'ui-tests' and (line == './gradlew writeUiIdeHome --no-daemon'
                                            or line in {'sudo apt-get update', 'sudo apt-get install -y xvfb xfwm4 x11-utils'}):
                     continue

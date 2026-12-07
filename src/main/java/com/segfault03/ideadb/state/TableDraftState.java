@@ -13,6 +13,8 @@ public final class TableDraftState implements PersistentStateComponent<TableDraf
         public List<String> types = new ArrayList<>();
         public List<Row> originals = new ArrayList<>();
         public List<Row> rows = new ArrayList<>();
+        /** Indexes into {@link #originals} of saved rows marked for deletion. */
+        public List<Integer> deletedRows = new ArrayList<>();
         public int inspectorRow = -1;
         public int inspectorColumn = -1;
         public String inspectorText;
@@ -21,6 +23,7 @@ public final class TableDraftState implements PersistentStateComponent<TableDraf
             Draft copy = new Draft(); copy.columns.addAll(columns); copy.types.addAll(types);
             for (Row row : originals) copy.originals.add(row.copy());
             for (Row row : rows) copy.rows.add(row.copy());
+            copy.deletedRows.addAll(deletedRows);
             copy.inspectorRow = inspectorRow; copy.inspectorColumn = inspectorColumn;
             copy.inspectorText = inspectorText; copy.inspectorKind = inspectorKind;
             return copy;
@@ -32,14 +35,8 @@ public final class TableDraftState implements PersistentStateComponent<TableDraf
             for (List<Object> row : rows) draft.rows.add(Row.capture(row));
             return draft;
         }
-        public Draft withoutRows(List<Integer> selected) {
-            Draft copy = new Draft(); copy.columns.addAll(columns); copy.types.addAll(types);
-            for (int i = 0; i < originals.size(); i++) if (!selected.contains(i)) copy.originals.add(originals.get(i));
-            for (int i = 0; i < rows.size(); i++) if (!selected.contains(i)) copy.rows.add(rows.get(i));
-            return copy;
-        }
         public boolean hasChanges() {
-            if (originals.size() != rows.size()) return true;
+            if (originals.size() != rows.size() || !deletedRows.isEmpty()) return true;
             List<List<Object>> before = originalValues(), after = values();
             for (int row = 0; row < before.size(); row++) {
                 for (int col = 0; col < columns.size(); col++) if (!Objects.deepEquals(before.get(row).get(col), after.get(row).get(col))) return true;

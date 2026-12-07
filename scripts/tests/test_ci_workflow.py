@@ -77,6 +77,20 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn('--archive "${archives[0]}"', job(CI, 'ide-compatibility'))
         test_suites.check_workflow(CI)
 
+    def test_every_gradle_job_resolves_central_through_mirrors(self):
+        # repo.maven.apache.org answers shared runners with 429, and Gradle does not fall back on 429.
+        for workflow in (CI, RELEASE):
+            jobs = test_suites.workflow_jobs(workflow)
+            gradle = [name for name, body in jobs.items() if 'gradle/actions/setup-gradle@' in body]
+            self.assertTrue(gradle)
+            for name in gradle:
+                steps = re.split(r'(?=^      - )', jobs[name], flags=re.M)
+                setup = next(i for i, step in enumerate(steps) if 'gradle/actions/setup-gradle@' in step)
+                with self.subTest(job=name):
+                    self.assertIn('run: python scripts/install-gradle-mirror.py', steps[setup + 1])
+        mirror = (ROOT / 'scripts/gradle/central-mirror.init.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('setOf("repo.maven.apache.org", "repo1.maven.org")', mirror)
+
     def test_ui_suites_cover_distinct_blockers_without_repeating_themes(self):
         ui = job(CI, 'ui-tests')
         self.assertIn('fail-fast: false', ui)

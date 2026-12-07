@@ -514,9 +514,10 @@ public class FunctionalRegressionTest {
         var cutDraft = com.segfault03.ideadb.state.TableDraftState.Draft.capture(List.of("B","T"), List.of("type","type"), List.of(List.of(cut,cutText)), List.of(List.of(cut,cutText)));
         var cutRestored = com.intellij.util.xmlb.XmlSerializer.deserialize(com.intellij.util.xmlb.XmlSerializer.serialize(cutDraft), com.segfault03.ideadb.state.TableDraftState.Draft.class);
         check(cut.equals(cutRestored.values().get(0).get(0)) && cutText.equals(cutRestored.values().get(0).get(1)),"Truncated values must stay truncated across draft restore");
-        var remaining = restored.withoutRows(List.of(0));
-        check(remaining.originals.isEmpty() && remaining.values().get(0).get(0).equals(3),"Delete reconciliation must preserve unsaved inserts");
-        check(!restored.withoutRows(List.of(0,1)).hasChanges(),"Deleting all pending rows must clear draft");
+        var marked = com.segfault03.ideadb.state.TableDraftState.Draft.capture(List.of("ID"), List.of("INT"), List.of(List.of(1)), List.of(List.of(1)));
+        marked.deletedRows.add(0);
+        var markedRestored = com.intellij.util.xmlb.XmlSerializer.deserialize(com.intellij.util.xmlb.XmlSerializer.serialize(marked), com.segfault03.ideadb.state.TableDraftState.Draft.class);
+        check(markedRestored.deletedRows.equals(List.of(0)) && markedRestored.hasChanges(),"Rows marked for deletion must survive draft restore");
         var store = new com.segfault03.ideadb.state.TableDraftState(); store.put("test", restored); store.remove("test");
         check(store.get("test")==null,"Successful commit clears recovery draft");
         store.put("old",restored); check(store.move("old","renamed") && store.get("old")==null && store.get("renamed")==restored,"Rename must migrate pending drafts without discarding edits");

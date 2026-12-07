@@ -7,6 +7,7 @@ import com.intellij.openapi.ui.Messages;
 import com.segfault03.ideadb.model.*;
 import com.segfault03.ideadb.service.*;
 import com.segfault03.ideadb.ui.DatabaseUi;
+import com.segfault03.ideadb.ui.ErrorBanner;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
@@ -22,6 +23,7 @@ public class CreateTableDialog extends DialogWrapper {
     private CreateTablePanel.Prepared created;
     private DatabaseTaskScope mutationScope;
     private boolean creating;
+    private ErrorBanner banner;
 
     public CreateTableDialog(@Nullable Project project, ConnectionConfig config, String databaseName) {
         super(project, true); this.project=project;this.config=config;this.databaseName=databaseName;
@@ -34,7 +36,11 @@ public class CreateTableDialog extends DialogWrapper {
         var prepared = created == null ? editor.prepared() : created;
         return prepared == null ? List.of() : prepared.definition().definitions();
     }
-    @Override protected JComponent createCenterPanel() { editor=new CreateTablePanel(config,databaseName);return editor; }
+    @Override protected JComponent createCenterPanel() {
+        editor=new CreateTablePanel(config,databaseName);
+        banner=new ErrorBanner(project,new java.awt.Insets(10,4,0,4));editor.setNotice(banner);
+        return editor;
+    }
     @Override protected javax.swing.border.Border createContentPaneBorder() {
         return com.intellij.util.ui.JBUI.Borders.empty(6, 12, 10, 12);
     }
@@ -51,7 +57,7 @@ public class CreateTableDialog extends DialogWrapper {
     @Override protected void doOKAction() {
         CreateTablePanel.Prepared request=editor.prepared();
         if(creating || request==null || isDisposed())return;
-        creating=true;editor.setBusy(true);editor.status("Creating table…",DatabaseUi.Tone.BUSY);
+        banner.clear();creating=true;editor.setBusy(true);editor.status("Creating table…",DatabaseUi.Tone.BUSY);
         mutationScope=DatabaseTaskService.getInstance().newScope();
         mutationScope.submitMutation(() -> {
             try(Connection conn=DatabaseConnectionManager.getInstance().openConnection(config)) {
@@ -64,9 +70,8 @@ public class CreateTableDialog extends DialogWrapper {
             } catch(Exception error) {
                 SwingUtilities.invokeLater(() -> {
                     if(isDisposed())return;
-                    creating=false;editor.setBusy(false);editor.status("Could not create table · Review the definition and retry",DatabaseUi.Tone.ERROR);
-                    Messages.showErrorDialog(project,(error.getMessage()==null?error.getClass().getSimpleName():error.getMessage())
-                            + "\n\nYour table definition has been kept for review.","Create table failed");
+                    creating=false;editor.setBusy(false);editor.status("Definition kept · Review it and retry",DatabaseUi.Tone.ERROR);
+                    banner.error(null,"Could not create table",error.getMessage()==null?error.getClass().getSimpleName():error.getMessage(),java.util.Map.of());
                 });
             }
         });

@@ -61,6 +61,9 @@ for theme in "${themes[@]}"; do
     if [[ "${LATTICE_UI_EXPLORER_SEARCH_ONLY:-false}" == true ]]; then
         version_args+=("-Plattice.ui.explorerSearchOnly=true")
     fi
+    if [[ "${LATTICE_UI_HOME_ONLY:-false}" == true ]]; then
+        version_args+=("-Plattice.ui.homeOnly=true")
+    fi
     if [[ "${LATTICE_UI_ALTER_TABLE_ONLY:-false}" == true ]]; then
         version_args+=("-Plattice.ui.alterTableOnly=true")
     fi
@@ -72,6 +75,9 @@ for theme in "${themes[@]}"; do
     fi
     if [[ "${LATTICE_UI_SQL_EDITOR_ONLY:-false}" == true ]]; then
         version_args+=("-Plattice.ui.sqlEditorOnly=true")
+    fi
+    if [[ "${LATTICE_UI_SQL_SCRIPT_ONLY:-false}" == true ]]; then
+        version_args+=("-Plattice.ui.sqlScriptOnly=true")
     fi
     if [[ "${LATTICE_UI_DIALOG_AUDIT:-false}" == true ]]; then
         version_args+=("-Plattice.ui.dialogAudit=true")

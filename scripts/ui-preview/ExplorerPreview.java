@@ -179,6 +179,77 @@ public final class ExplorerPreview {
         return layer;
     }
 
+    /** Explorer home: the Recent section above the fixture tree. {@code recents} beyond four show as a More link. */
+    public static JPanel home(ConnectionConfig config, int recents, boolean collapsed) {
+        JPanel panel = create(config, false);
+        JScrollPane scroll = (JScrollPane)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        panel.remove(scroll);
+        ConnectionConfig local = new ConnectionConfig(DatabaseType.HSQLDB, "Local development");
+        ConnectionConfig orders = new ConnectionConfig(DatabaseType.H2, "Orders fixture");
+        ConnectionConfig analytics = new ConnectionConfig(DatabaseType.MYSQL, "Analytics server");
+        ConnectionConfig reporting = new ConnectionConfig(DatabaseType.POSTGRESQL, "Reporting replica");
+        java.util.List<ExplorerRecentSection.Entry> entries = new java.util.ArrayList<>(java.util.List.of(
+                entry(local, com.segfault03.ideadb.state.RecentItemsState.Item.table(local.getId(), "PUBLIC", null, "PUBLIC", "CUSTOMERS", "TABLE")),
+                entry(config, com.segfault03.ideadb.state.RecentItemsState.Item.table(config.getId(), "shop", "shop", null, "orders", "TABLE")),
+                entry(analytics, com.segfault03.ideadb.state.RecentItemsState.Item.console(analytics.getId(), "analytics")),
+                entry(reporting, com.segfault03.ideadb.state.RecentItemsState.Item.table(reporting.getId(), "reporting", null, "public", "daily_revenue", "VIEW")),
+                entry(orders, com.segfault03.ideadb.state.RecentItemsState.Item.table(orders.getId(), "ORDERS", null, "PUBLIC", "ORDER_ITEMS", "TABLE")),
+                entry(local, com.segfault03.ideadb.state.RecentItemsState.Item.console(local.getId(), "PUBLIC"))));
+        for (int i = entries.size(); i < recents; i++)
+            entries.add(entry(reporting, com.segfault03.ideadb.state.RecentItemsState.Item.table(reporting.getId(), "reporting", null,
+                    "tenant_" + String.format("%02d", i % 8 + 1), "invoices_" + i, "TABLE")));
+        // Environment tags and the one status Lattice knows without contacting a server: the last open failed.
+        JTree tree = (JTree) panel.getClientProperty("lattice.preview.explorer.tree");
+        DefaultTreeModel model = (DefaultTreeModel) tree.getModel();
+        java.util.List<TreePath> expanded = new java.util.ArrayList<>();
+        for (int row = 0; row < tree.getRowCount(); row++) if (tree.isExpanded(row)) expanded.add(tree.getPathForRow(row));
+        DefaultMutableTreeNode failed = null;
+        java.util.Enumeration<?> nodes = ((DefaultMutableTreeNode) model.getRoot()).depthFirstEnumeration();
+        while (nodes.hasMoreElements()) {
+            DefaultMutableTreeNode node = (DefaultMutableTreeNode) nodes.nextElement();
+            if (!(node.getUserObject() instanceof TreeNodeData data) || data.getType() != TreeNodeData.NodeType.CONNECTION) continue;
+            ConnectionConfig connection = data.getConnectionConfig();
+            switch (connection.getName()) {
+                case "Reporting cluster" -> connection.setEnvironment(Environment.PRODUCTION);
+                case "Local H2 database" -> {
+                    connection.setEnvironment(Environment.DEVELOPMENT);
+                    node.removeAllChildren();
+                    node.add(new DefaultMutableTreeNode(TreeNodeData.error("Connection failed · Refresh to retry", "Timed out after 10 s")));
+                    failed = node;
+                }
+                case "Scratch database" -> connection.setEnvironment(Environment.LOCAL);
+                default -> connection.setEnvironment(Environment.STAGING);
+            }
+        }
+        model.reload();
+        for (TreePath path : expanded) tree.expandPath(path);
+        if (failed != null) tree.expandPath(new TreePath(failed.getPath()));
+        ExplorerRecentSection section = ExplorerRecentSection.preview(entries.subList(0, Math.min(recents, entries.size())), collapsed);
+        panel.putClientProperty("lattice.preview.explorer.recent", section);
+        JPanel home = new JPanel(new BorderLayout());
+        home.setOpaque(false);
+        home.add(section, BorderLayout.NORTH);
+        home.add(scroll, BorderLayout.CENTER);
+        panel.add(home, BorderLayout.CENTER);
+        return panel;
+    }
+
+    private static ExplorerRecentSection.Entry entry(ConnectionConfig connection, com.segfault03.ideadb.state.RecentItemsState.Item item) {
+        item.connectionId = connection.getId();
+        return new ExplorerRecentSection.Entry(item, connection);
+    }
+
+    /** One moment of a newly added connection arriving in the tree, {@code elapsedMs} after it was added. */
+    public static JPanel arrival(ConnectionConfig config, long elapsedMs) {
+        JPanel panel = create(config, false);
+        JTree tree = (JTree) panel.getClientProperty("lattice.preview.explorer.tree");
+        // A frozen clock: the arrival starts at 0 and is painted at elapsedMs, whatever the render takes.
+        long[] now = {0};
+        new ConnectionArrival(tree, () -> now[0]).start(config.getId());
+        now[0] = elapsedMs * 1_000_000;
+        return panel;
+    }
+
     public static JPanel error(ConnectionConfig config) {
         JPanel panel = create(config, false);
         JTree tree = (JTree)((JScrollPane)((BorderLayout)panel.getLayout()).getLayoutComponent(BorderLayout.CENTER)).getViewport().getView();

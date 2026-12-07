@@ -55,6 +55,9 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
     private final DatabaseExplorerHint selectionHint = new DatabaseExplorerHint();
     private final CardLayout explorerLayout = new CardLayout();
     private final JPanel explorerCards = new JPanel(explorerLayout);
+    private ExplorerRecentSection recentSection;
+    private ConnectionArrival arrival;
+    private ErrorBanner banner;
 
     public DatabaseMainPanel(Project project) {
         super(new BorderLayout(0, 0));
@@ -87,6 +90,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
     @Override public void dispose() {
         if (searchController != null) searchController.close();
         disposed=true; tasks.cancelPending();
+        if (arrival != null) arrival.stop();
         ToolTipManager.sharedInstance().unregisterComponent(databaseTree);
         com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(tasks::close);
     }
@@ -96,7 +100,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 this::refreshSelectedNode, this::openConsoleForSelected,
                 this::showSourceFilter,
                 this::toggleSearch,
-                () -> DatabaseEditorManager.getInstance(project).openWelcome(),
+                () -> DatabaseEditorManager.getInstance(project).openReleaseNotes(),
                 () -> com.segfault03.ideadb.sql.SqlEditorSupport.openSettings(project));
         searchBar = new DatabaseExplorerSearchBar(query -> {
             if (searchController != null) searchController.changed(query);
@@ -110,6 +114,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         treeModel = new DatabaseSourceTreeModel(rootNode);
         databaseTree = new Tree(treeModel);
         databaseTree.setCellRenderer(new DatabaseTreeCellRenderer());
+        arrival = new ConnectionArrival(databaseTree);
         databaseTree.putClientProperty(com.intellij.ui.AnimatedIcon.ANIMATION_IN_RENDERER_ALLOWED, Boolean.TRUE);
         databaseTree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         databaseTree.setRootVisible(true);
@@ -128,8 +133,13 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
 
         JBScrollPane treeScrollPane = new JBScrollPane(databaseTree);
         treeScrollPane.setBorder(JBUI.Borders.empty());
-        explorerCards.add(treeScrollPane, "tree");
-        explorerCards.add(new EmptyConnectionPanel(this::showAddConnectionMenu), "empty");
+        recentSection = new ExplorerRecentSection(project, this);
+        JPanel home = new JPanel(new BorderLayout());
+        home.setOpaque(false);
+        home.add(recentSection, BorderLayout.NORTH);
+        home.add(treeScrollPane, BorderLayout.CENTER);
+        explorerCards.add(home, "tree");
+        explorerCards.add(new EmptyConnectionPanel(this::showAddConnectionDialog), "empty");
         JPanel filteredEmpty = new JPanel(new GridBagLayout());
         GridBagConstraints prompt = new GridBagConstraints();
         prompt.gridx = 0;
@@ -141,7 +151,12 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         showAll.addActionListener(event -> applySourceFilter(java.util.EnumSet.allOf(DatabaseType.class)));
         filteredEmpty.add(showAll, prompt);
         explorerCards.add(filteredEmpty, "filtered-empty");
-        add(explorerCards, BorderLayout.CENTER);
+        banner = new ErrorBanner(project, new Insets(0, 8, 8, 8));
+        JPanel body = new JPanel(new BorderLayout());
+        body.setOpaque(false);
+        body.add(banner, BorderLayout.NORTH);
+        body.add(explorerCards, BorderLayout.CENTER);
+        add(body, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new BorderLayout(0, JBUI.scale(4)));
         operationStatus.getAccessibleContext().setAccessibleName("Database explorer status");
@@ -201,6 +216,17 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 DefaultMutableTreeNode typeNode = (DefaultMutableTreeNode) treeModel.getChild(rootNode, i);
                 databaseTree.expandPath(new TreePath(typeNode.getPath()));
             }
+        } else {
+            // Preserved view state keeps a type group collapsed when it did not exist before; a connection the user
+            // just added must still be visible, wherever it was added from.
+            for (var node : treeModel.connectionNodes()) {
+                String id = ((TreeNodeData) node.getUserObject()).getConnectionConfig().getId();
+                if (existing.containsKey(id)) continue;
+                TreePath path = new TreePath(node.getPath());
+                databaseTree.expandPath(path.getParentPath());
+                databaseTree.scrollPathToVisible(path);
+                arrival.start(id);
+            }
         }
         updateSelectionActions();
         if (searchController != null) searchController.reset();
@@ -211,6 +237,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
     private void setSearchVisible(boolean visible) {
         searchBar.setVisible(visible);
         toolbar.setSearchVisible(visible);
+        recentSection.setSuppressed(visible);
         if (visible) SwingUtilities.invokeLater(searchBar::focusInput);
         else {
             searchBar.setText("");
@@ -383,7 +410,9 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 SwingUtilities.invokeLater(() -> {
                     if (!finishNodeLoad(node, data, "Could not connect · Showing cached metadata", DatabaseUi.Tone.ERROR)) return;
                     restoreCachedConnection(node);
-                    Messages.showErrorDialog(project, "Failed to connect: " + failure.getMessage(), "Connection Error");
+                    ConnectionConfig cfg = data.getConnectionConfig();
+                    banner.error(cfg.getId(), cfg.getName() + " is unreachable", failure.getMessage(),
+                            links("Retry", () -> openTableData(node, data), "Edit connection", () -> editConnection(cfg)));
                 });
             }
         });
@@ -435,6 +464,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
             case DISCONNECT -> { DatabaseConnectionManager.getInstance().closeConnection(cfg.getId()); restoreCachedConnection(node); }
             case CONSOLE -> DatabaseEditorManager.getInstance(project).openConsole(cfg, db,
                     table == null ? null : DdlService.getInstance().buildSelectSql(cfg, db, table.getName(), List.of()));
+            case RUN_SCRIPT -> com.segfault03.ideadb.dialog.SqlScriptDialog.show(project, cfg, db);
             case CREATE_NAMESPACE -> doCreateDatabase(cfg);
             case EDIT_CONNECTION -> editConnection(cfg);
             case REMOVE_CONNECTION -> removeConnection(cfg);
@@ -475,8 +505,13 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
             else new GeneratedSqlDialog(project, data.getConnectionConfig(), data.getDatabaseName(), sql).show();
         } catch (IllegalStateException error) {
             updateExplorerStatus("Could not generate SQL · Refresh the table", DatabaseUi.Tone.ERROR);
-            Messages.showErrorDialog(project, error.getMessage(), "Could not generate SQL");
+            banner.error(null, "Could not generate SQL", error.getMessage(), links());
         }
+    }
+
+    /** Confirms a write in the footer; the refresh that follows may replace it, and the tree then shows the result. */
+    private void reportSuccess(String message) {
+        updateExplorerStatus(message, DatabaseUi.Tone.SUCCESS);
     }
 
     private boolean beginNodeLoad(DefaultMutableTreeNode node, TreeNodeData data, String message) {
@@ -565,6 +600,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
 
                 SwingUtilities.invokeLater(() -> {
                     if (!finishNodeLoad(connNode, data, "Loaded databases", DatabaseUi.Tone.NORMAL)) return;
+                    banner.clear(cfg.getId());
                     ExplorerTreeViewState.preserving(databaseTree, () -> {
                         connNode.removeAllChildren();
                         data.setConnected(true);
@@ -590,7 +626,9 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 });
             } catch (Exception ex) {
                 SwingUtilities.invokeLater(() -> {
-                    if (!finishNodeLoad(connNode, data, "Could not load databases · Refresh to retry", DatabaseUi.Tone.ERROR)) return;
+                    // The banner already names the failure; the footer repeats it only when no banner is shown.
+                    if (!finishNodeLoad(connNode, data, showErrorDialog ? "Ready" : "Could not load databases · Refresh to retry",
+                            showErrorDialog ? DatabaseUi.Tone.NORMAL : DatabaseUi.Tone.ERROR)) return;
                     restoreCachedConnection(connNode);
                     if (MetadataCacheState.getInstance().snapshot(cfg) == null) {
                         ExplorerTreeViewState.preserving(databaseTree, () -> {
@@ -600,7 +638,8 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                         });
                     }
                     if (showErrorDialog)
-                        Messages.showErrorDialog(project, "Failed to connect: " + ex.getMessage(), "Connection Error");
+                        banner.error(cfg.getId(), cfg.getName() + " is unreachable", ex.getMessage(),
+                                links("Retry", () -> loadDatabasesForConnectionNode(connNode, data, true), "Edit connection", () -> editConnection(cfg)));
                 });
             }
         });
@@ -727,15 +766,44 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         DatabaseUi.connectionMenu(this::showAddConnectionDialog).show(invoker, 0, invoker.getHeight());
     }
 
-    private void showAddConnectionDialog(DatabaseType defaultType) {
-        ConnectionConfig newCfg = new ConnectionConfig(defaultType, "New " + defaultType.getDisplayName());
+    private void showAddConnectionDialog(DatabaseType defaultType) { addConnection(project, defaultType); }
+
+    /** Opens the connection dialog for a new connection of {@code type} and saves it on OK. */
+    public static void addConnection(Project project, DatabaseType type) {
+        ConnectionConfig newCfg = new ConnectionConfig(type, "New " + type.getDisplayName());
         newCfg.setDatabaseName("");
         newCfg.setUser("");
         ConnectionDialog dlg = new ConnectionDialog(project, newCfg, true);
         if (dlg.showAndGet()) {
             ConnectionConfig result = dlg.getResultConfig();
-            DatabaseSettingsState.getInstance().addConnection(result);
+            DatabaseSettingsState.getInstance().saveConnection(project, result);
         }
+    }
+
+    /** Shows the Lattice tool window and selects the connection, clearing a source filter that hides it. */
+    public static void revealConnection(Project project, String connectionId) {
+        var toolWindow = com.intellij.openapi.wm.ToolWindowManager.getInstance(project).getToolWindow("Lattice");
+        if (toolWindow == null) return;
+        toolWindow.activate(() -> {
+            for (var content : toolWindow.getContentManager().getContents())
+                if (content.getComponent() instanceof DatabaseMainPanel panel) panel.selectConnection(connectionId);
+        });
+    }
+
+    private void selectConnection(String connectionId) {
+        if (disposed) return;
+        DefaultMutableTreeNode target = null;
+        for (var node : treeModel.connectionNodes())
+            if (((TreeNodeData) node.getUserObject()).getConnectionConfig().getId().equals(connectionId)) target = node;
+        if (target == null) return;
+        TreeNodeData data = (TreeNodeData) target.getUserObject();
+        if (!treeModel.getVisibleTypes().contains(data.getDatabaseType())) applySourceFilter(java.util.EnumSet.allOf(DatabaseType.class));
+        if (searchBar.isVisible()) setSearchVisible(false);
+        TreePath path = new TreePath(target.getPath());
+        databaseTree.expandPath(path.getParentPath());
+        databaseTree.setSelectionPath(path);
+        databaseTree.scrollPathToVisible(path);
+        databaseTree.requestFocusInWindow();
     }
 
     private void editSelectedConnection() {
@@ -754,7 +822,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         ConnectionDialog dlg = new ConnectionDialog(project, cfg);
         if (dlg.showAndGet()) {
             ConnectionConfig updated = dlg.getResultConfig();
-            DatabaseSettingsState.getInstance().updateConnection(updated);
+            DatabaseSettingsState.getInstance().saveConnection(project, updated);
         }
     }
 
@@ -773,7 +841,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
     private void removeConnection(ConnectionConfig cfg) {
         int confirm = Messages.showYesNoDialog(project, "Remove connection '" + cfg.getName() + "'?\nOnly the saved connection settings will be removed. Your database and data will be kept.", "Remove connection", "Remove connection", "Cancel", Messages.getQuestionIcon());
         if (confirm == Messages.YES) {
-            DatabaseSettingsState.getInstance().removeConnection(cfg.getId());
+            DatabaseSettingsState.getInstance().removeConnection(project, cfg.getId());
         }
     }
 
@@ -811,6 +879,16 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         DatabaseEditorManager.getInstance(project).openConsole(data.getConnectionConfig(), data.getDatabaseName(), null);
     }
 
+    /** Recovery links for the banner, in the order given. */
+    private static java.util.Map<String, Runnable> links() { return java.util.Map.of(); }
+
+    private static java.util.Map<String, Runnable> links(String first, Runnable firstAction, String second, Runnable secondAction) {
+        var links = new java.util.LinkedHashMap<String, Runnable>();
+        links.put(first, firstAction);
+        links.put(second, secondAction);
+        return links;
+    }
+
     @FunctionalInterface private interface DdlOperation { void execute(Connection connection) throws Exception; }
 
     private void runMutation(ConnectionConfig config, String message, String failure, DdlOperation operation,
@@ -837,8 +915,8 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                     if (disposed || project.isDisposed()) return;
                     mutationRunning = false;
                     databaseTree.setEnabled(true);
-                    updateExplorerStatus(failure + " · See error details", DatabaseUi.Tone.ERROR);
-                    Messages.showErrorDialog(project, error.getMessage(), failure);
+                    updateExplorerStatus("Ready", DatabaseUi.Tone.NORMAL);
+                    banner.error(null, failure, error.getMessage(), links());
                     drainRefreshes();
                 });
             }
@@ -852,7 +930,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         String object = DatabaseProviders.get(cfg.getType()).namespaceLabel();
         runMutation(cfg, "Creating " + object + "…", "Create " + object + " failed",
                 conn -> DdlService.getInstance().createDatabase(conn, cfg, dbName), DatabaseChange.connection(cfg.getId()), () -> {
-                    Messages.showInfoMessage(project, "Created " + object + " '" + dbName + "'.", "Created");
+                    reportSuccess("Created " + object + " " + dbName);
                 });
     }
 
@@ -862,7 +940,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 "Drop " + object + " '" + dbName + "'?\nAll tables and their data will be permanently deleted.", "Drop " + object)) return;
         runMutation(cfg, "Dropping " + object + "…", "Drop " + object + " failed",
                 conn -> DdlService.getInstance().dropDatabase(conn, cfg, dbName), DatabaseChange.connection(cfg.getId()), () -> {
-                    Messages.showInfoMessage(project, "Dropped " + object + " '" + dbName + "'.", "Dropped");
+                    reportSuccess("Dropped " + object + " " + dbName);
                 });
     }
 
@@ -870,7 +948,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         CreateTableDialog dlg = new CreateTableDialog(project, cfg, dbName);
         if (!dlg.showAndGet()) return;
         String tableName = dlg.getTableName();
-        Messages.showInfoMessage(project, "Table '" + tableName + "' created.", "Table created");
+        reportSuccess("Created table " + tableName);
     }
 
     private void doDropTable(ConnectionConfig cfg, String dbName, String tableName, boolean foreign) {
@@ -878,7 +956,7 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
                 "Drop table '" + tableName + "'?\nThe table structure and all its data will be permanently deleted.", "Drop table")) return;
         runMutation(cfg, "Dropping table…", "Drop table failed",
                 conn -> { if (foreign) DdlService.getInstance().dropForeignTable(conn, cfg, dbName, tableName); else DdlService.getInstance().dropTable(conn, cfg, dbName, tableName); }, DatabaseChange.table(cfg.getId(), dbName, tableName), () -> {
-                    Messages.showInfoMessage(project, "Table '" + tableName + "' dropped.", "Table dropped");
+                    reportSuccess("Dropped table " + tableName);
                 });
     }
 
@@ -888,6 +966,6 @@ public class DatabaseMainPanel extends JPanel implements com.intellij.openapi.Di
         runMutation(cfg, "Truncating table…", "Truncate table failed",
                 conn -> DdlService.getInstance().truncateTable(conn, cfg, dbName, tableName),
                 DatabaseChange.table(cfg.getId(), dbName, tableName),
-                () -> Messages.showInfoMessage(project, "All rows removed from '" + tableName + "'.", "Table truncated"));
+                () -> reportSuccess("Truncated table " + tableName));
     }
 }

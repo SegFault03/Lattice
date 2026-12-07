@@ -239,10 +239,17 @@ public class DataService {
 
     public void commitChanges(Connection conn, ConnectionConfig config, String db, String table,
                               List<Map<String, Object>> inserts, List<RowUpdate> updates) throws Exception {
+        commitChanges(conn, config, db, table, inserts, updates, List.of());
+    }
+
+    /** Inserts, updates and deletes (by loaded primary key) in one transaction. */
+    public void commitChanges(Connection conn, ConnectionConfig config, String db, String table,
+                              List<Map<String, Object>> inserts, List<RowUpdate> updates, List<Map<String, Object>> deletes) throws Exception {
         requireTransactionalTable(conn, config, db, table);
         inTransaction(conn, connection -> {
             for (Map<String, Object> row : inserts) insertRow(connection, config, db, table, row);
             for (RowUpdate row : updates) updateRow(connection, config, db, table, row.changes(), row.originalKeys());
+            for (Map<String, Object> keys : deletes) deleteRow(connection, config, db, table, keys);
             return null;
         });
     }

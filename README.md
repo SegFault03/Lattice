@@ -17,9 +17,9 @@ Lattice is in alpha; the current release is **0.2.0-alpha**. Expect changes betw
 - SQL console with results, history, row limits, timeouts and cancellation.
 - SQL editor for `.sql` files and SQL in Java and Kotlin strings: dialect highlighting, completion, hover, validation, Send to Console with parameter values, Explain and Run and Roll Back ([details](docs/SQL_EDITOR.md)).
 - Value Workspace for formatted/raw inspection, column details, editing and explicit change staging.
-- Editable table grids with pagination, filtering, batch saves, explicit NULL/default values and draft recovery.
+- Editable table grids with pagination, filtering, header sort, multi-row selection and staged deletes, copy as TSV/CSV/Markdown/JSON/SQL, multi-cell paste, find on the page, filter from a cell, undo/redo of staged edits, a record view for wide rows, explicit NULL/default values and draft recovery ([details](docs/TABLE_EDITOR.md)).
 - Create/alter table dialogs with a full SQL preview, batched changes and recovery after partial DDL failures.
-- CSV, JSON, SQL INSERT and CREATE TABLE exports.
+- CSV, JSON, SQL INSERT and CREATE TABLE exports. CSV writes SQL NULL as an empty field and an empty string as `""`.
 - Bundled, checksum-verified downloadable and local JAR drivers, with cached driver reuse.
 - Server and driver version information through **Test Connection**.
 - Offline schema browsing from cached metadata; changes refresh the explorer and affected editors.
@@ -29,7 +29,7 @@ Lattice is in alpha; the current release is **0.2.0-alpha**. Expect changes betw
 
 **0.2.0-alpha** is a minor alpha release, with the following changes since
 **0.1.0-alpha**. Open **Tools → What's New in Lattice**
-or use the link on Lattice's welcome screen for illustrated, offline feature guides.
+or the help button in Lattice's explorer for illustrated, offline feature guides.
 A dismissible update notice appears once per version across projects; **Don't show
 again** disables future notices without hiding the guide.
 
@@ -47,9 +47,9 @@ See the [changelog](docs/CHANGELOG.md) and [commits since the last release](http
 
 Previews use sample data and show the current production Swing screens.
 
-### Welcome and value inspector
+### Explorer home and value inspector
 
-<img src="screenshots/welcome.png" alt="Welcome screen with four supported database sources and current workflows" width="900">
+<img src="screenshots/explorer-home.png" alt="Lattice explorer with recent tables and consoles above the connection tree" width="340">
 
 <img src="screenshots/side-panel.png" alt="Table editor with the Value Workspace inspector open beside a selected cell" width="900">
 
@@ -125,11 +125,24 @@ Generated MySQL URLs request TLS when the server offers it (`sslMode=PREFERRED`)
 
 ## Inspect and edit data
 
-Select a table cell and click **Inspect** (Alt+Enter) to open its value and column details. Click a column header for its definition. The inspector follows selection while viewing and stays on the current cell while editing. Structured values offer formatted/raw views; Copy appears inside the value box on hover and copies raw text.
+The [table editor guide](docs/TABLE_EDITOR.md) covers sorting, selection, copy and paste, find, filters from a cell, undo and the record view. Select a row and press Shift+Enter (**Show Record**) to see every field of it in the side panel's **Record** tab.
+
+Select a table cell and click **Inspect** (Alt+Enter) to open its value and column details in the **Cell** tab. Click a column header for its definition. The inspector follows selection while viewing and stays on the current cell while editing. Structured values offer formatted/raw views; Copy appears inside the value box on hover and copies raw text.
 
 Choose **Edit value**, then change the text or choose **Set default** or **Set NULL**. **Stage change** adds the draft to the grid's pending batch; **Commit** saves that batch to the database. An empty string is entered as text and differs from NULL or a database default. After staging, **Revert** restores the original value. Cancel discards the current inspector edit; X or Escape cancels it and closes the inspector. Closing the table tab preserves unconfirmed text for recovery, without staging or committing it. Recovered text stays available while metadata loads; staging requires an editable column and valid row identity.
 
 Create/alter table dialogs retain changes across the column navigator and show the complete SQL before applying. Batched alterations can rename the table and add, modify, rename or drop columns. PostgreSQL batches use a transaction; MySQL, HSQLDB and H2 may commit DDL incrementally. After a failure, review the refreshed schema and remaining changes before retrying.
+
+### Run a SQL script
+
+Right-click a connection, schema or table and choose **Run SQL script…**, or use **Script…** in the SQL console toolbar or **Run SQL script…** in a table's options menu. Choose a `.sql` file. Lattice checks it offline against the cached schema (syntax, unknown tables and columns) and shows a read-only, highlighted preview with each problem marked on its line. **Execute** runs the statements in order on a connection of their own, in the selected database or schema. The run log shows each statement's result: rows affected or returned, or the server's error with its code. Clicking a row in the log or the problem list scrolls the preview to that line.
+
+- **On error:** **Stop** (default) skips the remaining statements; **Continue** runs them anyway.
+- **Run in one transaction, roll back on error:** commits only if every statement succeeds. MySQL, HSQLDB and H2 commit DDL (`CREATE`, `ALTER`, `DROP`...) immediately, together with everything that ran before it, so after an error only the statements after the last DDL are rolled back; the run log marks the others **committed by DDL**. PostgreSQL rolls back DDL too.
+- A script with check errors asks for confirmation before it runs, since the check cannot see tables the script itself creates.
+- MySQL `DELIMITER` lines are handled as the `mysql` client does, so stored routines run as one statement.
+- Statements that return rows are only counted. Files larger than 5 MB are refused.
+- After a run stops at an error without a rollback, **Run from Statement N** resumes at the failed statement, so the statements that already committed do not run twice; **Run All** starts over. Editing a statement before the failed one in the file removes the resume option.
 
 Database changes automatically refresh the explorer and affected editors. Explorer refreshes preserve expanded and collapsed branches, selection and scroll position, including changes made while a refresh runs. Pending edits defer a grid reload until Commit or Revert. When Lattice first opens in each IDE project session, it attempts to refresh every saved connection in the background, including cached connections. Unavailable servers retain their cached metadata and show a retry status without startup error dialogs. The explorer also retains the last successful metadata for offline browsing and SQL generation; cached metadata can be stale and contains no table rows. Connect or refresh for current definitions and live operations. Generating an INSERT on a connected table loads its columns when needed.
 

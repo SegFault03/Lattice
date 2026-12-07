@@ -48,7 +48,7 @@ and release is approved.
 The tag workflow:
 
 1. Accepts only newly created `v*` tags. Checks out full Git history and requires the tag commit to be reachable from `origin/main` before any downstream job starts. Tags on unmerged branch commits fail this guard; updates/deletions do not release.
-2. Validates the version/tag and patch notes, runs embedded functional and plugin build checks on Linux, Windows and macOS.
+2. Validates the version/tag and patch notes, runs embedded functional and plugin build checks on Linux, Windows and macOS. Every job that runs Gradle first installs `scripts/gradle/central-mirror.init.gradle.kts` (`python scripts/install-gradle-mirror.py`), so dependencies come from Maven Central mirrors (Google's, then Huawei's, then the JetBrains caches) rather than `repo.maven.apache.org`, which rate-limits shared runners.
 3. Builds `Lattice-X.Y.Z.zip` against IntelliJ 2025.1 / Java 21; embeds the tag version, patch notes and license notices.
 4. Signs and verifies the ZIP, validates archive paths, descriptor, bundled drivers/notices and bytecode, then generates SHA-256 asset checksums and the corresponding-source asset.
 5. Publishes a GitHub Release only when the main-ancestry guard, build/tests and Windows/macOS baseline checks succeed. Tooling, regression/integration, UI and compatibility suites run exclusively on PRs targeting `main`, rather than again on tags.

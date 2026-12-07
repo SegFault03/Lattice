@@ -51,6 +51,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: enhanced
+      - name: Resolve Maven Central through mirrors
+        run: python scripts/install-gradle-mirror.py
       - name: Run shared functional build and archive checks
         run: python scripts/one-shot-test.py --ci-group functional-build --in-place
       - name: Retain exact plugin for main PR verification
@@ -107,6 +109,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: enhanced
+      - name: Resolve Maven Central through mirrors
+        run: python scripts/install-gradle-mirror.py
       - name: Run shared backend suites for this host
         run: python scripts/one-shot-test.py --ci-group backend-tests --in-place
       - name: Retain backend diagnostics
@@ -140,6 +144,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: enhanced
+      - name: Resolve Maven Central through mirrors
+        run: python scripts/install-gradle-mirror.py
       - name: Prepare IDE SDK
         shell: bash
         run: ./gradlew writeUiIdeHome --no-daemon
@@ -226,6 +232,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: enhanced
+      - name: Resolve Maven Central through mirrors
+        run: python scripts/install-gradle-mirror.py
       - name: Run shared JDBC server and Java runtime matrices
         shell: bash
         env:
