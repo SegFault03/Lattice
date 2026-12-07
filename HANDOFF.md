@@ -43,7 +43,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 
 ## Next
 - Owner: accept T1.8 (concept artifact https://claude.ai/artifact/1vM9L7bqLKzGNsvkydjAM9; production renders `p-*` in `.temp/concepts/fk-navigation/raw/`). On accept: delete `.temp/fk-navigation/` and `.temp/concepts/fk-navigation/` and the project files' `t1.8/` copies, republish the artifact with a "Chosen" banner, mark it in `DESIGN.md`.
-- Then T1.9 selection aggregates, and the rest of milestone 0.3 in `ROADMAP.md` order.
+- T1.9 selection aggregates (2026-12-07, branch `claude/workspace` chosen by the owner): research in `.temp/research/T1.9.md` (DataGrip, Excel, Google Sheets, Numbers, DBeaver Calc, dbForge SQL Complete, Calligra Sheets). Concepts published: https://claude.ai/artifact/FLbXMXbq1eC3SGQZnPs136 (A Footer readout, B One aggregate whose readout is the chooser, recommended; C Summary row under the grid, radical). Concept study `.temp/selection-aggregates/` (render with `python3 .temp/selection-aggregates/render.py`, frames in `.temp/concepts/selection-aggregates/`), copies in the project files' `t1.9/`. Waiting for the owner's pick; nothing wired yet.
+- Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
 - Push CI failures were all HTTP 429 from Maven Central on the first dependency fetch (non-default branches get no Gradle cache restore). Every Gradle job now runs `python scripts/install-gradle-mirror.py` after `setup-gradle` (policy test in `test_ci_workflow.py`); the init script is tracked at `scripts/gradle/central-mirror.init.gradle.kts` and shared with `cloud-setup.sh`. `release.yml` runs the same step in its two Gradle jobs (owner's decision); the policy test covers both workflows.

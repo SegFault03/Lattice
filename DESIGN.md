@@ -99,6 +99,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: undo (T1.6), https://claude.ai/artifact/9Q1viq78Nza1pb2HViEXPD (chosen A Keys and menu with an Undo To submenu; concept code deleted after accept).
 - Concept artifacts: record view (T1.7), https://claude.ai/artifact/BvMVqEfKD2EbFFkKysqpUB (chosen A Record panel as a Record tab beside Cell in the inspector's side panel; concept code deleted after accept).
 - Concept artifacts: FK navigation (T1.8), https://claude.ai/artifact/1vM9L7bqLKzGNsvkydjAM9 (chosen A Go to and Find Usages, built without the New Tab item; concept code kept until accept).
+- Concept artifacts: selection aggregates (T1.9), https://claude.ai/artifact/FLbXMXbq1eC3SGQZnPs136 (A Footer readout, B One aggregate with a chooser, C Summary row under the grid; waiting for the owner's pick).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
