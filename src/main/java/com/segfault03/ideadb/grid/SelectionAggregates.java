@@ -34,8 +34,11 @@ public final class SelectionAggregates {
     private int cells, nulls, numbers;
     /** Display scale is capped so a long fraction (a double's 1e-7, a DECIMAL(38, 30)) cannot widen the footer. */
     static final int MAX_SCALE = 10;
-    /** Beyond these magnitudes the footer switches to scientific notation. */
-    private static final BigDecimal LARGE = new BigDecimal("1e15"), SMALL = new BigDecimal("1e-" + MAX_SCALE);
+    /**
+     * Beyond these magnitudes the footer switches to scientific notation: past 40 integer digits (wider than any
+     * DECIMAL(38) or a sum of BIGINTs, so keys and totals stay exact) or smaller than the capped scale can show.
+     */
+    private static final BigDecimal LARGE = new BigDecimal("1e40"), SMALL = new BigDecimal("1e-" + MAX_SCALE);
     private final Set<Object> distinct = new HashSet<>();
     private BigDecimal sum = BigDecimal.ZERO, minNumber, maxNumber;
     private int scale;
@@ -172,7 +175,7 @@ public final class SelectionAggregates {
 
     private static String grouped(long value) { return format(0).format(value); }
 
-    /** Grouped at {@code scale} (capped); very large or very small magnitudes in scientific notation. */
+    /** Grouped at {@code scale} (capped); magnitudes past {@link #LARGE} or under {@link #SMALL} in scientific notation. */
     private static String decimal(BigDecimal value, int scale) {
         if (scientific(value)) return new DecimalFormat("0.######E0", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(value);
         int shown = Math.min(scale, MAX_SCALE);

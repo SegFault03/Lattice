@@ -44,6 +44,15 @@ class SelectionAggregatesTest {
     }
 
     @Test
+    void largeIntegersStayExact() {
+        SelectionAggregates ids = SelectionAggregates.of(Arrays.asList(1234567890123456L, 1234567890123457L));
+        assertEquals("1,234,567,890,123,456", ids.text(MIN), "neighbouring ids must stay distinguishable");
+        assertEquals("1,234,567,890,123,457", ids.text(MAX));
+        assertEquals("18446744073709551614", SelectionAggregates.of(Arrays.asList(Long.MAX_VALUE, Long.MAX_VALUE)).copyText(SUM));
+        assertEquals("18,446,744,073,709,551,614", SelectionAggregates.of(Arrays.asList(Long.MAX_VALUE, Long.MAX_VALUE)).text(SUM));
+    }
+
+    @Test
     void datesAndDateTimesShareATimelineButOtherKindsHaveNoMinOrMax() {
         SelectionAggregates local = SelectionAggregates.of(Arrays.asList(java.time.LocalDate.of(2026, 11, 20),
                 java.time.LocalDateTime.of(2026, 11, 12, 9, 0), java.sql.Date.valueOf("2026-12-01")));
