@@ -81,6 +81,7 @@ class IntellijUiScreenshotTest {
         val cellDetailsOnly = System.getProperty("ui.cellDetails.only").toBoolean()
         val sqlEditorOnly = System.getProperty("ui.sqlEditor.only").toBoolean()
         val sqlScriptOnly = System.getProperty("ui.sqlScript.only").toBoolean()
+        val gridNavigationOnly = System.getProperty("ui.gridNavigation.only").toBoolean()
         val postgresPort = Integer.getInteger("ui.postgres.port", 0)
         val postgres = postgresPort > 0
         val h2 = System.getProperty("ui.h2.enabled", "false").toBoolean()
@@ -218,6 +219,10 @@ class IntellijUiScreenshotTest {
             // In a source root: the IDE runs no highlighting passes, cards included, on Java files outside one.
             Files.createDirectories(projectDirectory.resolve(SQL_CARDS_FILE).parent)
             projectDirectory.resolve(SQL_CARDS_FILE).writeText(SQL_CARDS_TEXT)
+        }
+        if (gridNavigationOnly) {
+            check(jdbcFixture != null && !postgres && !h2) { "The focused grid navigation scenario owns its HSQLDB fixture; enable ui.review.enabled" }
+            seedGridNavigationFixture(jdbcFixture.jdbcUrl)
         }
         try {
         testContext.apply {
@@ -666,7 +671,7 @@ class IntellijUiScreenshotTest {
                 println("Source filter: no-match recovery, new source included by All, empty draft disabled, one type, multiple types, Cancel and All restored")
                 return@useDriverAndCloseIde
             }
-            if (cellDetailsOnly) {
+            if (cellDetailsOnly || gridNavigationOnly) {
                 // The full provider case owns driver discovery/download interactions.
                 // This case only needs a real connection for editing and recovery.
                 openConnectionMenu(pluginRoot, frame, "HSQLDB…")
@@ -1037,6 +1042,10 @@ class IntellijUiScreenshotTest {
                 databaseTree.pathExists(*publicSchemaPath)
             }
             captureScreen(screenshotsDirectory.resolve("connected-explorer.png"))
+            if (gridNavigationOnly) {
+                runGridNavigationScenario(frame, databaseTree, publicSchemaPath, screenshotsDirectory, displayBounds)
+                return@useDriverAndCloseIde
+            }
             if (!cellDetailsOnly) assertExplorerOverflow(pluginRoot, frame, screenshotsDirectory)
             if (!cellDetailsOnly) {
                 // Keep a saved but unconnected MySQL source beside the live HSQLDB fixture
@@ -3072,6 +3081,470 @@ class IntellijUiScreenshotTest {
         error("Could not open production connection menu item $itemText")
     }
 
+    /** CUSTOMERS (12 rows) and ORDERS (20 rows, CUSTOMER_ID → CUSTOMERS.ID, a NULL NOTE every fifth row, 26-digit BIG). */
+    private fun seedGridNavigationFixture(jdbcUrl: String) {
+        java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+            conn.createStatement().use { statement ->
+                statement.execute("CREATE TABLE CUSTOMERS (ID INT PRIMARY KEY, NAME VARCHAR(60) NOT NULL, CITY VARCHAR(40), JOINED DATE, CREDIT DECIMAL(12,2))")
+                statement.execute("CREATE TABLE ORDERS (ID INT PRIMARY KEY, CUSTOMER_ID INT REFERENCES CUSTOMERS(ID), TOTAL DECIMAL(12,2), NOTE VARCHAR(60), BIG DECIMAL(38,0))")
+            }
+            val names = listOf("Amelia Brooks", "Liam Chen", "Sofia Patel", "Noah Williams", "Olivia Reyes", "Ethan Kim",
+                "Isabella Rossi", "Lucas Martin", "Mia Thompson", "Aiden Davis", "Charlotte Wilson", "Leo Garcia")
+            conn.prepareStatement("INSERT INTO CUSTOMERS VALUES (?, ?, ?, ?, ?)").use { insert ->
+                names.forEachIndexed { index, name ->
+                    insert.setInt(1, 1001 + index)
+                    insert.setString(2, name)
+                    insert.setString(3, listOf("Lisbon", "Oslo", "Pune", "Quito")[index % 4])
+                    insert.setDate(4, java.sql.Date.valueOf("2026-${(index + 1).toString().padStart(2, '0')}-15"))
+                    insert.setBigDecimal(5, java.math.BigDecimal("${(index + 1) * 125}.50"))
+                    insert.addBatch()
+                }
+                insert.executeBatch()
+            }
+            conn.prepareStatement("INSERT INTO ORDERS VALUES (?, ?, ?, ?, ?)").use { insert ->
+                repeat(20) { index ->
+                    insert.setInt(1, 5001 + index)
+                    insert.setInt(2, 1001 + index % 12)
+                    insert.setBigDecimal(3, java.math.BigDecimal("${(index + 1) * 10}.25"))
+                    insert.setString(4, if (index % 5 == 4) null else "Order ${5001 + index}")
+                    insert.setBigDecimal(5, java.math.BigDecimal("12345678901234567890123456").add(java.math.BigDecimal(index)))
+                    insert.addBatch()
+                }
+                insert.executeBatch()
+            }
+        }
+    }
+
+    /**
+     * Focused T1.8/T1.9 run (`ui.gridNavigation.only`): drives foreign-key navigation and selection aggregates with real
+     * key and mouse events, following docs/testing/TABLE_EDITOR_TESTING.md 3.8 and 3.9. Each step is recorded as PASS or
+     * FAIL with a screenshot in grid-navigation-results.txt; the run fails at the end if any step failed.
+     */
+    private fun Driver.runGridNavigationScenario(frame: IdeaFrameUI, tree: JTreeUiComponent, schemaPath: Array<String>,
+                                                 directory: Path, displayBounds: Rectangle) {
+        val results = mutableListOf<String>()
+        val robot = Robot().apply { autoDelay = 40 }
+        val clipboard = Toolkit.getDefaultToolkit().systemClipboard
+        fun step(id: String, title: String, cleanup: (() -> Unit)? = null, block: () -> String) {
+            val outcome = runCatching(block)
+            val shot = "grid-${id.replace('.', '-')}.png"
+            captureScreen(directory.resolve(shot))
+            val line = outcome.fold({ "PASS $id $title: $it" }, { "FAIL $id $title: ${it.message?.lineSequence()?.firstOrNull()}" }) + " [$shot]"
+            println(line)
+            results += line
+            if (outcome.isFailure) repeat(2) { pressEscape() }
+            cleanup?.let { runCatching(it).onFailure { error -> results += "NOTE $id cleanup failed: ${error.message?.lineSequence()?.firstOrNull()}" } }
+        }
+        fun keys(vararg codes: Int) {
+            codes.forEach(robot::keyPress)
+            codes.reversed().forEach(robot::keyRelease)
+            robot.waitForIdle()
+        }
+        fun click(point: Point, vararg modifiers: Int) {
+            modifiers.forEach(robot::keyPress)
+            robot.mouseMove(point.x, point.y)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            modifiers.reversed().forEach(robot::keyRelease)
+            robot.waitForIdle()
+        }
+        fun clip(): String = runCatching { clipboard.getData(java.awt.datatransfer.DataFlavor.stringFlavor) as String }.getOrDefault("")
+        // The system clipboard as the test JVM sees it, else as the IDE's CopyPasteManager holds it (tells a copy that
+        // never reached Windows from one the test cannot read).
+        fun copiedText(): String {
+            runCatching { waitUntil("clipboard changed", 4_000) { clip() != "lattice-sentinel" } }
+            if (clip() != "lattice-sentinel") return clip()
+            val ide = withContext(OnDispatcher.EDT) {
+                val contents = utility(LiveCopyPasteManager::class).getInstance().getContents()
+                contents?.let { it.getTransferData(it.getTransferDataFlavors().first { flavor -> flavor.getRepresentationClass().getName() == "java.lang.String" }) }
+            }
+            error("Windows clipboard unchanged; IDE CopyPasteManager holds '$ide'")
+        }
+        fun live(grid: JTableUiComponent) = cast(grid.component, LiveTableEditor::class)
+        fun cellPoint(grid: JTableUiComponent, row: Int, column: Int): Point = withContext(OnDispatcher.EDT) {
+            val table = cast(grid.component, LiveTableEditor::class)
+            val rect = table.getCellRect(row, column, false)
+            val origin = table.getLocationOnScreen()
+            Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+        }
+        fun headers(grid: JTableUiComponent): List<String> = withContext(OnDispatcher.EDT) {
+            val columns = cast(grid.component, LiveTableEditor::class).getColumnModel()
+            (0 until columns.getColumnCount()).map { columns.getColumn(it).getHeaderValue() }
+        }
+        fun column(grid: JTableUiComponent, name: String) = headers(grid).indexOf(name).also { check(it >= 0) { "No column $name" } }
+        fun number(text: String) = java.math.BigDecimal(text.replace(",", ""))
+        fun cellNumber(grid: JTableUiComponent, row: Int, column: Int) = number(tableCellText(grid, row, column))
+        fun anyWindowHas(text: String) = ui.xx { byType(javax.swing.JRootPane::class.java) }.list().any { it.component.isShowing() && it.hasSubtext(text) }
+        fun cursorType(grid: JTableUiComponent) = withContext(OnDispatcher.EDT) { live(grid).getCursor().getType() }
+
+        // A table editor in front, told apart by a column only that table has.
+        fun frontTable(table: String): Pair<UiComponent, JTableUiComponent> {
+            val marker = if (table == "ORDERS") "CUSTOMER_ID" else "CITY"
+            var found: Pair<UiComponent, JTableUiComponent>? = null
+            waitUntil("$table editor in front") {
+                found = frame.xx { byJavaClass("com.segfault03.ideadb.ui.TableDataEditorPanel") }.list()
+                    .filter { it.component.isShowing() }
+                    .mapNotNull { panel ->
+                        panel.xx(JTableUiComponent::class.java) { byJavaClass("com.segfault03.ideadb.ui.DatabaseTable") }.list()
+                            .firstOrNull { it.component.isShowing() }?.let { panel to it }
+                    }
+                    .firstOrNull { (_, grid) -> runCatching { marker in headers(grid) }.getOrDefault(false) }
+                found != null
+            }
+            return requireNotNull(found)
+        }
+        val tablesPath = schemaPath + "Tables (2)"
+        expandExplorerPath(tree, schemaPath.joinToString(tree.fixture.separator()))
+        waitUntil("both fixture tables in the explorer") { tree.pathExists(*tablesPath) }
+        fun openTable(table: String): Pair<UiComponent, JTableUiComponent> {
+            rightClickExplorerPath(tree, (tablesPath + table).joinToString(tree.fixture.separator()))
+            frame.x { byVisibleText("Open data editor") }.waitFound().click()
+            return frontTable(table)
+        }
+        fun readout(editor: UiComponent) = editor.xx { byAccessibleName("Selection aggregates") }.list().firstOrNull { it.component.isShowing() }
+        fun readoutLabels(editor: UiComponent) = readout(editor)?.xx { byJavaClass("com.intellij.ui.components.JBLabel") }?.list().orEmpty()
+        fun readoutText(editor: UiComponent): String? = readout(editor)?.let {
+            readoutLabels(editor).joinToString(" ") { label -> cast(label.component, LiveReadoutLabel::class).getText().orEmpty() }.trim()
+        }
+        fun readoutValue(editor: UiComponent) = requireNotNull(readoutText(editor)) { "No readout" }.substringAfterLast(' ')
+        fun waitReadout(editor: UiComponent, description: String, condition: (String) -> Boolean): String {
+            var text: String? = null
+            runCatching { waitUntil(description, 8_000) { readoutText(editor)?.also { text = it }?.let(condition) == true } }
+                .onFailure { error("$description; readout was '${readoutText(editor)}'") }
+            return requireNotNull(text)
+        }
+        fun openChooser(editor: UiComponent): UiComponent {
+            val panel = requireNotNull(readout(editor)) { "No readout to open" }
+            val at = panel.component.getLocationOnScreen()
+            click(Point(at.x + panel.component.width / 2, at.y + panel.component.height / 2))
+            var list: UiComponent? = null
+            waitUntil("aggregate chooser list", 5_000) {
+                list = ui.xx { byJavaClass("com.intellij.ui.components.JBList") }.list()
+                    .firstOrNull { it.component.isShowing() && cast(it.component, LiveChooserList::class).getModel().getSize() == 7 }
+                list != null
+            }
+            return requireNotNull(list)
+        }
+        fun chooserIndex(list: UiComponent) = cast(list.component, LiveChooserList::class).getSelectedIndex()
+        fun moveChooser(list: UiComponent, index: Int) {
+            val current = chooserIndex(list)
+            repeat(kotlin.math.abs(index - current)) { keys(if (index > current) KeyEvent.VK_DOWN else KeyEvent.VK_UP) }
+            waitUntil("chooser on item $index", 3_000) { chooserIndex(list) == index }
+        }
+        fun select(grid: JTableUiComponent, fromRow: Int, fromColumn: Int, toRow: Int, toColumn: Int) {
+            grid.clickCell(fromRow, fromColumn)
+            click(cellPoint(grid, toRow, toColumn), KeyEvent.VK_SHIFT)
+        }
+        fun menuItems() = ui.xx { byType(javax.swing.JMenuItem::class.java) }.list().filter { it.component.isShowing() }
+        fun menuItem(prefix: String) = menuItems().firstOrNull { cast(it.component, LiveMenuItem::class).getText().startsWith(prefix) }
+        fun revert(editor: UiComponent) {
+            val button = editor.x { byAccessibleName("Revert pending changes") }.waitFound()
+            if (button.component.isEnabled()) button.click()
+            waitUntil("pending changes reverted") { !editor.hasSubtext("pending change") && !editor.hasSubtext("to delete") }
+        }
+        // The footer's aggregate is remembered across steps; a step that reads one sets it first (needs a visible readout).
+        fun ensureKind(editor: UiComponent, label: String, index: Int) {
+            if (readoutText(editor)?.contains(label) == true) return
+            moveChooser(openChooser(editor), index)
+            pressEnter()
+            waitReadout(editor, "$label in the footer") { label in it }
+        }
+
+        withContext(OnDispatcher.EDT) {
+            cast(frame.component, Window::class).setBounds(16, 32, displayBounds.width - 32, displayBounds.height - 64)
+        }
+        var (ordersEditor, orders) = openTable("ORDERS")
+        waitUntil("ORDERS loaded") { orders.rowCount() == 20 }
+        val total = column(orders, "TOTAL")
+        val cid = column(orders, "CUSTOMER_ID")
+        val orderId = column(orders, "ID")
+
+        // ---------------------------------------------------------------- 3.9 selection aggregates
+        step("3.9.1", "One cell has no readout; five TOTAL cells show the sum") {
+            orders.clickCell(0, total)
+            Thread.sleep(400)
+            check(readoutText(ordersEditor) == null) { "Readout showed for one cell: ${readoutText(ordersEditor)}" }
+            select(orders, 0, total, 4, total)
+            val expected = (0..4).sumOf { cellNumber(orders, it, total) }
+            var text = waitReadout(ordersEditor, "readout for five cells") { "5 cells" in it }
+            if ("Sum" !in text) {
+                // A remembered choice from an earlier run: put Sum back first.
+                openChooser(ordersEditor).also { moveChooser(it, 3) }
+                pressEnter()
+                text = waitReadout(ordersEditor, "Sum restored") { "Sum" in it }
+            }
+            check(number(readoutValue(ordersEditor)).compareTo(expected) == 0) { "Sum ${readoutValue(ordersEditor)} != $expected" }
+            "'$text' (expected sum $expected)"
+        }
+        step("3.9.2", "Clicking the readout lists every aggregate with Sum checked") {
+            val list = openChooser(ordersEditor)
+            check(chooserIndex(list) == 3) { "Chooser opened on item ${chooserIndex(list)}, not Sum" }
+            captureScreen(directory.resolve("grid-3-9-2-chooser.png"))
+            pressEscape()
+            "chooser with 7 aggregates, Sum (index 3) selected; see grid-3-9-2-chooser.png for values"
+        }
+        step("3.9.3", "Average chosen with Enter is remembered in another table") {
+            select(orders, 0, total, 4, total)
+            val list = openChooser(ordersEditor)
+            moveChooser(list, 4)
+            pressEnter()
+            waitReadout(ordersEditor, "Average in ORDERS") { "Average" in it }
+            val (customersEditor, customers) = openTable("CUSTOMERS")
+            waitUntil("CUSTOMERS loaded") { customers.rowCount() == 12 }
+            val credit = column(customers, "CREDIT")
+            select(customers, 0, credit, 2, credit)
+            val text = waitReadout(customersEditor, "Average in CUSTOMERS") { "3 cells" in it && "Average" in it }
+            "'$text'"
+        }
+        step("3.9.4", "Ctrl+Shift+C copies the plain average over Copy Path") {
+            val (customersEditor, customers) = frontTable("CUSTOMERS")
+            val credit = column(customers, "CREDIT")
+            select(customers, 0, credit, 2, credit)
+            val shown = readoutValue(customersEditor)
+            clipboard.setContents(StringSelection("lattice-sentinel"), null)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            waitUntil("'Copied average' status", 5_000) { customersEditor.hasSubtext("Copied average") }
+            captureScreen(directory.resolve("grid-3-9-4-copied.png"), 100)
+            val copied = copiedText()
+            check(copied == shown.replace(",", "")) { "Clipboard '$copied' is not the plain average of '$shown'" }
+            Thread.sleep(2_500)
+            check(!customersEditor.hasSubtext("Copied average")) { "Copied status did not return after 2.5 s" }
+            "clipboard '$copied', status 'Copied average …' then restored"
+        }
+        step("3.9.5", "Ctrl+Shift+C in the list copies the highlighted Max") {
+            val (customersEditor, customers) = frontTable("CUSTOMERS")
+            val credit = column(customers, "CREDIT")
+            select(customers, 0, credit, 2, credit)
+            val max = (0..2).maxOf { cellNumber(customers, it, credit) }
+            val list = openChooser(customersEditor)
+            moveChooser(list, 6)
+            clipboard.setContents(StringSelection("lattice-sentinel"), null)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            try {
+                waitUntil("'Copied max' status", 5_000) { customersEditor.hasSubtext("Copied max") }
+                val copied = copiedText()
+                pressEscape()
+                check(number(copied).compareTo(max) == 0) { "Clipboard '$copied' is not max $max" }
+                val text = waitReadout(customersEditor, "footer keeps Average") { "Average" in it }
+                "clipboard '$copied' (max $max); footer kept '$text'"
+            } finally {
+                pressEscape()
+                select(customers, 0, credit, 2, credit)
+                ensureKind(customersEditor, "Sum", 3) // later steps expect the default again
+            }
+        }
+        step("3.9.7", "A date column shows Range") {
+            val (customersEditor, customers) = frontTable("CUSTOMERS")
+            val joined = column(customers, "JOINED")
+            select(customers, 0, joined, 3, joined)
+            "'${waitReadout(customersEditor, "date range") { "4 cells" in it && "Range" in it }}'"
+        }
+        ordersEditor = openTable("ORDERS").also { orders = it.second }.first
+        step("3.9.6", "NOTE cells with a NULL fall back to Distinct") {
+            val note = column(orders, "NOTE")
+            select(orders, 0, note, 4, note)
+            val text = waitReadout(ordersEditor, "distinct fallback") { "5 cells" in it && "Distinct" in it }
+            openChooser(ordersEditor)
+            captureScreen(directory.resolve("grid-3-9-6-chooser.png"))
+            pressEscape()
+            "'$text'; list in grid-3-9-6-chooser.png (Sum and Average should read –)"
+        }
+        step("3.9.8", "A staged TOTAL edit is included in the sum", cleanup = { revert(ordersEditor) }) {
+            select(orders, 0, total, 4, total)
+            ensureKind(ordersEditor, "Sum", 3)
+            replaceCellValue(orders, 0, total, "1000.00")
+            select(orders, 0, total, 4, total)
+            val expected = (0..4).sumOf { cellNumber(orders, it, total) }
+            check(expected.compareTo(number("1000.00") + (1..4).sumOf { cellNumber(orders, it, total) }) == 0)
+            val text = waitReadout(ordersEditor, "sum with the staged value") { "5 cells" in it && number(it.substringAfterLast(' ')).compareTo(expected) == 0 }
+            check(ordersEditor.hasSubtext("1 pending change")) { "Pending-changes status missing" }
+            "'$text' with 1 pending change"
+        }
+        step("3.9.9", "ID and TOTAL over three rows sum both columns") {
+            select(orders, 0, orderId, 2, total)
+            ensureKind(ordersEditor, "Sum", 3)
+            val expected = (0..2).sumOf { cellNumber(orders, it, orderId) + cellNumber(orders, it, cid) + cellNumber(orders, it, total) }
+            val columnsSelected = withContext(OnDispatcher.EDT) { live(orders).getSelectedColumnCount() }
+            val cells = 3 * columnsSelected
+            val text = waitReadout(ordersEditor, "$cells-cell readout") { "$cells cells" in it }
+            check(number(readoutValue(ordersEditor)).compareTo(expected) == 0) { "Sum ${readoutValue(ordersEditor)} != $expected over $columnsSelected columns" }
+            "'$text' (ID, CUSTOMER_ID and TOTAL lie between the clicked cells: $columnsSelected columns)"
+        }
+        step("3.9.10", "A row marked for deletion leaves the readout", cleanup = { revert(ordersEditor) }) {
+            orders.clickCell(1, total)
+            ordersEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+            waitUntil("row 2 marked") { ordersEditor.hasSubtext("1 row to delete") }
+            select(orders, 0, total, 3, total)
+            ensureKind(ordersEditor, "Sum", 3)
+            val expected = listOf(0, 2, 3).sumOf { cellNumber(orders, it, total) }
+            val text = waitReadout(ordersEditor, "three cells without the deleted row") { "3 cells" in it }
+            check(number(readoutValue(ordersEditor)).compareTo(expected) == 0) { "Sum ${readoutValue(ordersEditor)} != $expected" }
+            "'$text'"
+        }
+        step("3.9.11", "With one cell selected Ctrl+Shift+C does not copy an aggregate") {
+            orders.clickCell(0, total)
+            Thread.sleep(400)
+            clipboard.setContents(StringSelection("lattice-sentinel"), null)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            Thread.sleep(1_500)
+            check(readoutText(ordersEditor) == null) { "Readout visible for one cell" }
+            check(!ordersEditor.hasSubtext("Copied ")) { "An aggregate was copied" }
+            "no readout, no 'Copied' status; clipboard afterwards: '${clip().take(120)}' (Copy Path result, sentinel if it had nothing to copy)"
+        }
+        step("3.9.long", "26-digit BIG sums fit the footer with the editor at full, 1000 px and 800 px widths") {
+            val big = column(orders, "BIG")
+            val widths = listOf(displayBounds.width - 32, minOf(1000, displayBounds.width - 32), 800)
+            // Tool windows would leave the editor far narrower than the frame; measure the editor at the stated width.
+            invokeAction("HideAllWindows")
+            val notes = widths.map { width ->
+                frame.resize(width, minOf(900, displayBounds.height - 80))
+                Thread.sleep(500)
+                select(orders, 0, big, 4, big)
+                waitReadout(ordersEditor, "BIG readout at $width px") { "5 cells" in it }
+                ensureKind(ordersEditor, "Sum", 3)
+                val clipped = readoutLabels(ordersEditor).mapNotNull { label ->
+                    withContext(OnDispatcher.EDT) {
+                        val live = cast(label.component, LiveReadoutLabel::class)
+                        val preferred = live.getPreferredSize().getWidth().toInt()
+                        val visible = live.getVisibleRect().width
+                        if (visible < preferred) "'${live.getText()}' $visible of $preferred px" else null
+                    }
+                }
+                captureScreen(directory.resolve("grid-3-9-long-$width.png"))
+                width to clipped
+            }
+            withContext(OnDispatcher.EDT) {
+                cast(frame.component, Window::class).setBounds(16, 32, displayBounds.width - 32, displayBounds.height - 64)
+            }
+            invokeAction("com.segfault03.lattice.open")
+            val failures = notes.filter { it.second.isNotEmpty() }
+            check(failures.isEmpty()) { "Clipped: " + failures.joinToString("; ") { "${it.first} px: ${it.second.joinToString()}" } }
+            "'${readoutText(ordersEditor)}' fully visible at ${widths.joinToString(", ")} px"
+        }
+
+        // ---------------------------------------------------------------- 3.8 foreign key navigation
+        ordersEditor = openTable("ORDERS").also { orders = it.second }.first
+        runCatching { revert(ordersEditor) }
+        waitUntil("ORDERS reloaded") { orders.rowCount() == 20 }
+        step("3.8.1", "Ctrl-hover underlines the key and shows the target row hint") {
+            orders.clickCell(5, total)
+            val target = tableCellText(orders, 0, cid)
+            val point = cellPoint(orders, 0, cid)
+            robot.mouseMove(point.x - 20, point.y)
+            robot.keyPress(KeyEvent.VK_CONTROL)
+            try {
+                robot.mouseMove(point.x, point.y)
+                robot.mouseMove(point.x + 3, point.y)
+                waitUntil("hand cursor over the key", 5_000) { cursorType(orders) == java.awt.Cursor.HAND_CURSOR }
+                waitUntil("hover hint", 5_000) { anyWindowHas("CUSTOMERS · ID = $target") }
+                captureScreen(directory.resolve("grid-3-8-1-hint.png"), 100)
+            } finally {
+                robot.keyRelease(KeyEvent.VK_CONTROL)
+            }
+            waitUntil("releasing Ctrl clears the hint and cursor", 5_000) {
+                !anyWindowHas("CUSTOMERS · ID = $target") && cursorType(orders) == java.awt.Cursor.DEFAULT_CURSOR
+            }
+            "hand cursor and hint 'CUSTOMERS · ID = $target' (grid-3-8-1-hint.png); both cleared on release"
+        }
+        step("3.8.2", "Ctrl+Click opens the customer filtered and selected") {
+            val target = tableCellText(orders, 1, cid)
+            val origin = tableCellText(orders, 1, orderId)
+            click(cellPoint(orders, 1, cid), KeyEvent.VK_CONTROL)
+            val (customersEditor, customers) = frontTable("CUSTOMERS")
+            waitUntil("landed on CUSTOMERS $target") { customers.rowCount() == 1 && customersEditor.hasSubtext("From ORDERS $origin · CUSTOMER_ID = $target") }
+            val selected = withContext(OnDispatcher.EDT) { live(customers).getSelectedRowCount() }
+            check(selected == 1) { "$selected customer rows selected" }
+            val ordersSelection = withContext(OnDispatcher.EDT) { live(orders).getSelectedRowCount() to live(orders).getSelectedRow() }
+            check(ordersSelection == (1 to 1)) { "ORDERS selection after Ctrl+Click: $ordersSelection" }
+            "CUSTOMERS filtered to $target, row selected, footer 'From ORDERS $origin · CUSTOMER_ID = $target'; ORDERS selection not toggled"
+        }
+        step("3.8.3", "Ctrl+B reuses the CUSTOMERS tab; Ctrl+Alt+Left goes back") {
+            ordersEditor = openTable("ORDERS").also { orders = it.second }.first
+            orders.clickCell(2, cid)
+            val target = tableCellText(orders, 2, cid)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_B)
+            val (customersEditor, customers) = frontTable("CUSTOMERS")
+            waitUntil("Ctrl+B landed on $target") { customers.rowCount() == 1 && customersEditor.hasSubtext("CUSTOMER_ID = $target") }
+            val tabs = frame.xx { byJavaClass("com.segfault03.ideadb.ui.TableDataEditorPanel") }.list().size
+            check(tabs <= 2) { "$tabs table editors open; CUSTOMERS was not reused" }
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_LEFT)
+            frontTable("ORDERS")
+            "Ctrl+B opened CUSTOMERS $target in the existing tab ($tabs editors); Back returned to ORDERS"
+        }
+        step("3.8.4", "Go to with three keys filters with IN and selects all three") {
+            val (editor, grid) = frontTable("ORDERS")
+            ordersEditor = editor; orders = grid
+            select(orders, 0, cid, 2, cid)
+            val item = findAfterOpeningMenu({ orders.rightClickCell(2, cid) }) {
+                requireNotNull(menuItem("Go to CUSTOMERS")) { "No Go to item" }
+            }
+            val text = cast(item.component, LiveMenuItem::class).getText()
+            check(text == "Go to CUSTOMERS · ID in 3 values") { "Menu item reads '$text'" }
+            item.click()
+            val (_, customers) = frontTable("CUSTOMERS")
+            waitUntil("three customers selected") {
+                customers.rowCount() == 3 && withContext(OnDispatcher.EDT) { live(customers).getSelectedRowCount() } == 3
+            }
+            "'$text' → CUSTOMERS filtered with IN, 3 rows selected"
+        }
+        step("3.8.5", "Alt+F7 lists referencing rows; Enter opens ORDERS filtered") {
+            val (_, customers) = frontTable("CUSTOMERS")
+            customers.clickCell(0, column(customers, "ID"))
+            val key = tableCellText(customers, 0, column(customers, "ID"))
+            val expected = (0 until 20).count { 1001 + it % 12 == key.toInt() }
+            keys(KeyEvent.VK_ALT, KeyEvent.VK_F7)
+            waitUntil("Rows Referencing popup", 8_000) { anyWindowHas("Rows Referencing CUSTOMERS $key") }
+            val listed = anyWindowHas("ORDERS.CUSTOMER_ID")
+            captureScreen(directory.resolve("grid-3-8-5-popup.png"), 100)
+            pressEnter()
+            val (editor, grid) = frontTable("ORDERS")
+            ordersEditor = editor; orders = grid
+            waitUntil("ORDERS filtered by $key") { orders.rowCount() == expected && ordersEditor.hasSubtext("From CUSTOMERS $key") }
+            "popup 'Rows Referencing CUSTOMERS $key' (ORDERS.CUSTOMER_ID entry found: $listed); Enter opened ORDERS with $expected rows"
+        }
+        step("3.8.6", "A new row's NULL key disables Go to and Find Rows Referencing") {
+            val before = orders.rowCount()
+            ordersEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+            waitUntil("new row") { orders.rowCount() == before + 1 }
+            val goTo = findAfterOpeningMenu({ orders.rightClickCell(before, cid) }) {
+                requireNotNull(menuItem("Go to CUSTOMERS")) { "No Go to item" }
+            }
+            val find = requireNotNull(menuItem("Find Rows Referencing")) { "No Find Rows Referencing item" }
+            val goToText = cast(goTo.component, LiveMenuItem::class).getText()
+            val findLive = cast(find.component, LiveMenuItem::class)
+            val summary = "'$goToText' enabled=${goTo.component.isEnabled()}; '${findLive.getText()}' enabled=${find.component.isEnabled()}, tooltip '${findLive.getToolTipText()}'"
+            captureScreen(directory.resolve("grid-3-8-6-menu.png"), 100)
+            pressEscape()
+            revert(ordersEditor)
+            check(!goTo.component.isEnabled() && !find.component.isEnabled() && findLive.getToolTipText() != null) { summary }
+            summary
+        }
+        step("3.8.7", "Pending edits in CUSTOMERS block the jump with a banner") {
+            val (customersEditor, customers) = openTable("CUSTOMERS")
+            val city = column(customers, "CITY")
+            replaceCellValue(customers, 0, city, "Testville")
+            waitUntil("CUSTOMERS edit staged") { customersEditor.hasSubtext("1 pending change") }
+            val (editor, grid) = openTable("ORDERS")
+            ordersEditor = editor; orders = grid
+            click(cellPoint(orders, 0, cid), KeyEvent.VK_CONTROL)
+            frontTable("CUSTOMERS")
+            waitUntil("pending-edits banner") { customersEditor.hasSubtext("has pending edits") }
+            check(tableCellText(customers, 0, city) == "Testville") { "CUSTOMERS reloaded over the pending edit" }
+            revert(customersEditor)
+            "banner 'CUSTOMERS has pending edits…' shown, staged value kept"
+        }
+        results += "NOT RUN 3.8.8 Alternate keymap: the harness runs the default keymap only"
+
+        Files.writeString(directory.resolve("grid-navigation-results.txt"), buildString {
+            appendLine("Focused real-IDE run: FK navigation (3.8) and selection aggregates (3.9)")
+            appendLine("IDE: ${System.getProperty("ui.ide.version")} (${System.getProperty("ui.ide.build")}); theme ${System.getProperty("ui.theme.id")}; UI scale ${System.getProperty("ui.scale", "1.0")}")
+            appendLine("OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")}; display ${displayBounds.width}x${displayBounds.height}")
+            results.forEach(::appendLine)
+        })
+        val failed = results.filter { it.startsWith("FAIL") }
+        check(failed.isEmpty()) { "${failed.size} grid navigation steps failed:\n" + failed.joinToString("\n") }
+    }
+
     private fun captureScreen(path: Path, settleMillis: Long = 350) {
         if (settleMillis > 0) repaintIdeBeforeCapture?.invoke()
         Thread.sleep(settleMillis) // Allow live Swing layout and popup painting to settle.
@@ -3468,6 +3941,7 @@ interface LiveButtonUi { fun getPreferredSize(component: LiveSwingComponent): Li
 @Remote("javax.swing.JMenuItem")
 interface LiveMenuItem {
     fun getText(): String
+    fun getToolTipText(): String?
     fun getParent(): LivePopupMenu
 }
 
@@ -3552,6 +4026,43 @@ interface LiveTableEditor {
     fun editCellAt(row: Int, column: Int): Boolean
     fun getEditorComponent(): com.intellij.driver.sdk.ui.remote.Component
     fun getCellEditor(): LiveCellEditor
+    fun getCellRect(row: Int, column: Int, includeSpacing: Boolean): Rectangle
+    fun getLocationOnScreen(): Point
+    fun getSelectedRowCount(): Int
+    fun getSelectedRow(): Int
+    fun getSelectedColumnCount(): Int
+    fun getCursor(): LiveCursor
+}
+
+@Remote("com.intellij.openapi.ide.CopyPasteManager")
+interface LiveCopyPasteManager {
+    fun getInstance(): LiveCopyPasteManager
+    fun getContents(): LiveTransferable?
+}
+
+@Remote("java.awt.datatransfer.Transferable")
+interface LiveTransferable {
+    fun getTransferDataFlavors(): Array<LiveFlavor>
+    fun getTransferData(flavor: LiveFlavor): String?
+}
+
+@Remote("java.awt.datatransfer.DataFlavor")
+interface LiveFlavor { fun getRepresentationClass(): LiveClass }
+
+@Remote("java.awt.Cursor")
+interface LiveCursor { fun getType(): Int }
+
+@Remote("javax.swing.JLabel")
+interface LiveReadoutLabel {
+    fun getText(): String?
+    fun getPreferredSize(): LiveDimension
+    fun getVisibleRect(): Rectangle
+}
+
+@Remote("javax.swing.JList")
+interface LiveChooserList {
+    fun getSelectedIndex(): Int
+    fun getModel(): LiveListModel
 }
 
 @Remote("javax.swing.table.TableCellEditor")

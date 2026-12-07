@@ -39,6 +39,14 @@ checklist covers those.
 Real-IDE captures of the grid run with `-Plattice.ui.review=true -Plattice.ui.cellDetailsOnly=true` through
 `scripts/linux/capture-intellij-ui.sh` (header sort, row gutter, bulk delete marks, Revert).
 
+Sections 3.8 (steps 1–7) and 3.9 run in a real IDE with real key and mouse events through a focused scenario,
+`-Plattice.ui.review=true -Plattice.ui.gridNavigationOnly=true` (on Windows: `LATTICE_UI_GRID_NAVIGATION_ONLY=true`
+with `scripts/windows/capture-intellij-ui.ps1 -Review`). It seeds `CUSTOMERS` and `ORDERS` in the harness's own
+HSQLDB fixture, takes over the desktop's mouse, keyboard and clipboard for a few minutes, and writes one PASS, FAIL
+or NOT RUN line per step to `grid-navigation-results.txt` with a `grid-*.png` screenshot each in the output
+directory. 3.9's long-value step checks that a 26-digit sum stays fully visible with the editor at full, 1000 px and
+800 px widths. Not covered there: 3.8 #8 (another keymap), font scale 2.0 and macOS Cmd+Click.
+
 ## 3. Manual checklist in a real IDE
 
 ### Setup
