@@ -3140,6 +3140,22 @@ class IntellijUiScreenshotTest {
             codes.reversed().forEach(robot::keyRelease)
             robot.waitForIdle()
         }
+        // LATTICE_UI_INJECT_COPY_KEY=true posts Ctrl+Shift+C into the IDE's event queue instead of pressing it, for
+        // machines where another process holds it as a global hotkey; the keymap and dispatchers still see it.
+        val injectCopyKey = System.getenv("LATTICE_UI_INJECT_COPY_KEY") == "true"
+        fun copyKey() {
+            if (!injectCopyKey) return keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            withContext(OnDispatcher.EDT) {
+                val owner = utility(LiveFocusManagers::class).getCurrentKeyboardFocusManager().getFocusOwner()
+                    ?: error("No focus owner for the injected key")
+                val queue = utility(LiveToolkits::class).getDefaultToolkit().getSystemEventQueue()
+                val mask = InputEvent.CTRL_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK
+                listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED).forEach { id ->
+                    queue.postEvent(new(LiveKeyEvent::class, owner, id, System.currentTimeMillis(), mask, KeyEvent.VK_C, KeyEvent.CHAR_UNDEFINED))
+                }
+            }
+            Thread.sleep(300)
+        }
         fun click(point: Point, vararg modifiers: Int) {
             modifiers.forEach(robot::keyPress)
             robot.mouseMove(point.x, point.y)
@@ -3302,7 +3318,7 @@ class IntellijUiScreenshotTest {
             select(customers, 0, credit, 2, credit)
             val shown = readoutValue(customersEditor)
             clipboard.setContents(StringSelection("lattice-sentinel"), null)
-            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            copyKey()
             waitUntil("'Copied average' status", 5_000) { customersEditor.hasSubtext("Copied average") }
             captureScreen(directory.resolve("grid-3-9-4-copied.png"), 100)
             val copied = copiedText()
@@ -3319,7 +3335,7 @@ class IntellijUiScreenshotTest {
             val list = openChooser(customersEditor)
             moveChooser(list, 6)
             clipboard.setContents(StringSelection("lattice-sentinel"), null)
-            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            copyKey()
             try {
                 waitUntil("'Copied max' status", 5_000) { customersEditor.hasSubtext("Copied max") }
                 val copied = copiedText()
@@ -3385,7 +3401,7 @@ class IntellijUiScreenshotTest {
             orders.clickCell(0, total)
             Thread.sleep(400)
             clipboard.setContents(StringSelection("lattice-sentinel"), null)
-            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
+            copyKey()
             Thread.sleep(1_500)
             check(readoutText(ordersEditor) == null) { "Readout visible for one cell" }
             check(!ordersEditor.hasSubtext("Copied ")) { "An aggregate was copied" }
@@ -3749,6 +3765,21 @@ private val SQL_CARDS_TEXT = """
         }
     }
 """.trimIndent() + "\n"
+
+@Remote("java.awt.KeyboardFocusManager")
+interface LiveFocusManagers { fun getCurrentKeyboardFocusManager(): LiveFocusManager }
+@Remote("java.awt.KeyboardFocusManager")
+interface LiveFocusManager { fun getFocusOwner(): LiveAwtComponent? }
+@Remote("java.awt.Component")
+interface LiveAwtComponent
+@Remote("java.awt.Toolkit")
+interface LiveToolkits { fun getDefaultToolkit(): LiveToolkit }
+@Remote("java.awt.Toolkit")
+interface LiveToolkit { fun getSystemEventQueue(): LiveEventQueue }
+@Remote("java.awt.EventQueue")
+interface LiveEventQueue { fun postEvent(event: LiveKeyEvent) }
+@Remote("java.awt.event.KeyEvent")
+interface LiveKeyEvent
 
 @Remote("javax.swing.JFrame")
 interface LiveFrame {

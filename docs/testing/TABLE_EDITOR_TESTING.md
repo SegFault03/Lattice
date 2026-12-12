@@ -45,7 +45,9 @@ with `scripts/windows/capture-intellij-ui.ps1 -Review`). It seeds `CUSTOMERS` an
 HSQLDB fixture, takes over the desktop's mouse, keyboard and clipboard for a few minutes, and writes one PASS, FAIL
 or NOT RUN line per step to `grid-navigation-results.txt` with a `grid-*.png` screenshot each in the output
 directory. 3.9's long-value step checks that a 26-digit sum stays fully visible with the editor at full, 1000 px and
-800 px widths. Not covered there: 3.8 #8 (another keymap), font scale 2.0 and macOS Cmd+Click.
+800 px widths. Where another program holds Ctrl+Shift+C as a global hotkey (the C never arrives), set
+`LATTICE_UI_INJECT_COPY_KEY=true`: 3.9 #4, #5 and #11 then post the key into the IDE's event queue, which still
+exercises the keymap and Lattice's dispatcher but not the OS keystroke. Not covered there: 3.8 #8 (another keymap), font scale 2.0 and macOS Cmd+Click.
 
 ## 3. Manual checklist in a real IDE
 
