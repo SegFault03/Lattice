@@ -653,13 +653,18 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         navigation.add(DatabaseUi.group(prevPageBtn, pageLabel, nextPageBtn));
         JPanel statusRow = new JPanel(new WidthAwareBorderLayout(JBUI.scale(8), 0));
         statusRow.setOpaque(false);
+        // Centred on the Rows combo and page controls, which are taller than a text line.
+        statusLabel.setVerticalAlignment(SwingConstants.CENTER);
         statusRow.add(statusLabel, BorderLayout.CENTER);
         aggregates = new SelectionAggregateReadout(dataTable,
                 (row, column) -> tableModel.grid().typed(dataTable.convertColumnIndexToModel(column), dataTable.getValueAt(row, column)),
                 row -> tableModel.grid().isDeleted(dataTable.convertRowIndexToModel(row)), this::aggregateCopied);
         JPanel east = new JPanel(new WidthAwareBorderLayout(JBUI.scale(12), 0));
         east.setOpaque(false);
-        east.add(aggregates, BorderLayout.CENTER);
+        JPanel readoutCell = new JPanel(new GridBagLayout()); // centres the readout's line on the navigation row
+        readoutCell.setOpaque(false);
+        readoutCell.add(aggregates);
+        east.add(readoutCell, BorderLayout.CENTER);
         east.add(navigation, BorderLayout.EAST);
         statusRow.add(east, BorderLayout.EAST);
         dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(SelectionAggregateReadout.COPY, "lattice.copyAggregate");
