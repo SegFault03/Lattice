@@ -54,7 +54,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - NOT RUN: 3.8 #8 (alternate keymap), font scale 2.0, macOS Cmd+Click.
 
 ## Next
-- T1.10 column hide/reorder/pin and per-table layout memory (UI task: research, concepts, owner pick, build).
+- T1.10 column hide/reorder/pin and per-table layout memory: research done (7 products, `.temp/research/t1-10-columns.md`, git-ignored), concepts published (https://claude.ai/artifact/BDRxPtxq933QDcFz3E3gc2: A Columns popup, B stubs in place and a freeze grip (radical), C Columns tab; recommended A with B's freeze grip). Waiting for the owner's pick; then build. Study: `design/table-columns/` (render: `PYTHONPATH=scripts python design/table-columns/render.py --ide-home <extracted ideaIC-2025.1>`; `cached_sdk` does not find Gradle 9.9's `transformed/extracted` SDK folder, so pass `--ide-home`).
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds

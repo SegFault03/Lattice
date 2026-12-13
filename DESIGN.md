@@ -101,6 +101,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: record view (T1.7), https://claude.ai/artifact/BvMVqEfKD2EbFFkKysqpUB (chosen A Record panel as a Record tab beside Cell in the inspector's side panel; concept code deleted after accept).
 - Concept artifacts: FK navigation (T1.8), https://claude.ai/artifact/1vM9L7bqLKzGNsvkydjAM9 (chosen A Go to and Find Usages, built without the New Tab item; concept code deleted after accept).
 - Concept artifacts: selection aggregates (T1.9), https://claude.ai/artifact/FLbXMXbq1eC3SGQZnPs136 (chosen B One aggregate whose readout is the chooser; concept code deleted after accept).
+- Concept artifacts: column hide, reorder and pin (T1.10), https://claude.ai/artifact/BDRxPtxq933QDcFz3E3gc2 (A Columns popup, B Columns stay in place (radical), C Columns tab; awaiting the owner's pick; study in `design/table-columns/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
