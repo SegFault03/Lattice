@@ -164,17 +164,37 @@ public final class DatabaseTable extends JBTable {
 
     @Override public boolean editCellAt(int row, int column, java.util.EventObject event) {
         boolean editing = super.editCellAt(row, column, event);
-        if (editing) placePinnedEditor();
+        if (editing && getEditorComponent() != null) {
+            Component editor = getEditorComponent();
+            // Swing and the IDE may place the editor again at the cell's unscrolled bounds after this call.
+            editor.removeComponentListener(pinnedEditorTracker);
+            editor.addComponentListener(pinnedEditorTracker);
+            placePinnedEditor();
+        }
         return editing;
+    }
+
+    private final java.awt.event.ComponentListener pinnedEditorTracker = new java.awt.event.ComponentAdapter() {
+        @Override public void componentMoved(java.awt.event.ComponentEvent event) { placePinnedEditor(); }
+        @Override public void componentResized(java.awt.event.ComponentEvent event) { placePinnedEditor(); }
+    };
+
+    @Override public void removeEditor() {
+        Component editor = getEditorComponent();
+        if (editor != null) editor.removeComponentListener(pinnedEditorTracker);
+        super.removeEditor();
     }
 
     /** Keeps the editor of a pinned cell over that cell as the grid scrolls sideways. */
     public void placePinnedEditor() {
-        if (isEditing() && getEditorComponent() != null && getEditingColumn() < getPinnedColumns())
-            getEditorComponent().setBounds(visibleCellRect(getEditingRow(), getEditingColumn(), false));
+        Component editor = getEditorComponent();
+        if (!isEditing() || editor == null || getEditingColumn() >= getPinnedColumns()) return;
+        Rectangle bounds = visibleCellRect(getEditingRow(), getEditingColumn(), false);
+        if (!bounds.equals(editor.getBounds())) editor.setBounds(bounds);
     }
 
     @Override protected void paintComponent(Graphics graphics) {
+        placePinnedEditor();
         unshifted = true;
         try { super.paintComponent(graphics); } finally { unshifted = false; }
         int pinned = getPinnedColumns();

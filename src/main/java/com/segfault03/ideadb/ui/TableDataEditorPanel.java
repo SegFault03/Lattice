@@ -1186,6 +1186,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                     pageSize = requestedSize;
                     int selectedRow = dataTable.getSelectedRow(), selectedColumn = dataTable.getSelectedColumn();
                     boolean schemaChanged = tableModel.load(result.getColumnNames(), result.getColumnTypes(), result.getRows());
+                    // A saved layout is applied when the columns arrive; the button must say what it hid.
+                    updateColumnsButton();
                     // Columns sized while the table was empty fit only their headers; fit them once more when loaded rows arrive.
                     if (schemaChanged || !columnsFittedToRows && !result.getRows().isEmpty()) {
                         dataTable.sizeColumnsToContent();

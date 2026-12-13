@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DatabaseTableTest {
     @Test void pinnedColumnsTakeThePointerAtTheViewportEdgeAndScrollingCellsClearThem() throws Exception {
+        Component[] editor = new Component[1];
         SwingUtilities.invokeAndWait(() -> {
             var table = new DatabaseTable(new DefaultTableModel(new Object[][]{{1, "one", "a", "b", "c"}}, new Object[]{"id", "name", "x", "y", "z"}));
             for (int column = 0; column < 5; column++) table.getColumnModel().getColumn(column).setPreferredWidth(100);
@@ -27,7 +28,11 @@ class DatabaseTableTest {
             assertEquals(100, scroll.getViewport().getViewPosition().x, "column x clears the 100 px pinned area");
             table.scrollRectToVisible(table.getCellRect(0, 0, true));
             assertEquals(100, scroll.getViewport().getViewPosition().x, "a pinned cell never scrolls the grid sideways");
+            assertTrue(table.editCellAt(0, 0));
+            editor[0] = table.getEditorComponent();
+            editor[0].setBounds(table.getCellRect(0, 0, false));
         });
+        SwingUtilities.invokeAndWait(() -> assertEquals(100, editor[0].getX(), "an editor placed at the unscrolled cell moves back over the pinned cell"));
     }
     @Test void headerSelectionClearsBodySelectionAndItsFormerFocusCell() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

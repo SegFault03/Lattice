@@ -162,9 +162,6 @@ final class GridColumns {
             private TableColumn resizing;
             @Override public void mousePressed(MouseEvent event) {
                 resizing = header.getResizingColumn();
-                int view = header.columnAtPoint(event.getPoint());
-                // Pinned columns are moved in the Columns popup; a drag would carry them under the scrolling columns.
-                header.setReorderingAllowed(view < 0 || view >= table.getPinnedColumns());
             }
             @Override public void mouseReleased(MouseEvent event) {
                 header.setReorderingAllowed(true);
@@ -221,6 +218,10 @@ final class GridColumns {
                 return false;
             }
             case MouseEvent.MOUSE_PRESSED -> {
+                // Set before the header UI's own press handler, which decides whether a drag moves the column.
+                // Pinned columns are moved in the Columns popup; a drag would carry them under the scrolling columns.
+                int view = header.columnAtPoint(event.getPoint());
+                header.setReorderingAllowed(view < 0 || view >= table.getPinnedColumns());
                 if (!SwingUtilities.isLeftMouseButton(event) || !onGrip(event.getPoint())) return false;
                 if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return true;
                 gripTarget = table.getPinnedColumns();
