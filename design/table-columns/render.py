@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--ide-home', type=Path)
     parser.add_argument('--flatlaf-jar', type=Path)
     parser.add_argument('--output', type=Path, default=ROOT / '.temp/concepts/table-columns/raw')
+    parser.add_argument('--production', action='store_true', help='paint the built feature (p- frames) instead of the concepts')
     add_dependency_options(parser)
     args = parser.parse_args()
     build = ROOT / 'build/table-columns-pocs'
@@ -65,7 +66,7 @@ def main():
             flags = ['--add-exports=java.desktop/sun.awt=ALL-UNNAMED'] + [f'--add-opens={name}=ALL-UNNAMED' for name in opens]
             flags += ['-Djava.awt.headless=true', '-Didea.is.unit.test=true', f'-Didea.platform.prefix={preview.platform_prefix(sdk)}',
                       '-Didea.force.use.core.classloader=true', f'-Didea.home.path={sdk}', f'-Didea.config.path={config}',
-                      f'-Didea.system.path={system}', '-cp', runtime, 'TableColumnsConcepts', str(output), theme]
+                      f'-Didea.system.path={system}', '-cp', runtime, 'TableColumnsConcepts', str(output), theme] + (['production'] if args.production else [])
             preview.java_args(java, flags, build / f'{theme}.args')
     print(f'Frames: {output}')
 

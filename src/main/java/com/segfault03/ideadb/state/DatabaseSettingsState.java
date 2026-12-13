@@ -131,7 +131,10 @@ public class DatabaseSettingsState implements PersistentStateComponent<DatabaseS
         if (com.intellij.openapi.application.ApplicationManager.getApplication() == null) return;
         var projects = com.intellij.openapi.project.ProjectManager.getInstanceIfCreated();
         if (projects == null) return;
-        for (var project : projects.getOpenProjects()) TableDraftState.getInstance(project).removeConnection(connectionId);
+        for (var project : projects.getOpenProjects()) {
+            TableDraftState.getInstance(project).removeConnection(connectionId);
+            ColumnLayoutState.getInstance(project).removeConnection(connectionId);
+        }
     }
     public void updateConnection(ConnectionConfig config) {
         credentials.set(config.getId(), new Secret(config.getPassword(), config.getCustomUrl()));

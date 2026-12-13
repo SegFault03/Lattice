@@ -71,8 +71,16 @@ public final class TableColumnsConcepts {
             IconLoader.activate();
             IconLoader.setUseDarkIcons(dark);
             String t = args[1];
+            // Composite list renderers paint their children through double buffering, which needs a showing window.
+            RepaintManager.currentManager((JComponent) null).setDoubleBufferingEnabled(false);
             SwingUtilities.invokeAndWait(() -> {
                 try {
+                    if (args.length > 2 && args[2].equals("production")) {
+                        List<String> built = List.of("p-01-popup", "p-02-pinned", "p-03-menu", "p-04-grip", "p-05-record", "p-06-filter", "p-07-grip-hover");
+                        for (String name : dark ? List.of("p-01-popup", "p-02-pinned", "p-04-grip") : built) frame(name, t);
+                        if (!dark) { doubleFonts(); fontTwo = true; for (String name : List.of("p-01-popup", "p-02-pinned")) frame(name + "-font2", t); }
+                        return;
+                    }
                     List<String> defaults = List.of("a-02-popup", "b-01-stubs", "c-01-tab");
                     if (dark) { for (String name : List.of("00-baseline", "a-02-popup", "a-04-pinned", "b-01-stubs", "b-03-pinned", "c-01-tab")) frame(name, t); return; }
                     for (String name : List.of("00-baseline", "a-01-menu", "a-02-popup", "a-03-filter", "a-04-pinned", "a-05-drag",
@@ -149,6 +157,7 @@ public final class TableColumnsConcepts {
 
     private static void frame(String name, String theme) throws Exception {
         String step = name.replace("-font2", "");
+        if (step.startsWith("p-")) { production(step, name + "-" + theme); return; }
         sideOverlay = null;
         TableDataEditorPanel panel = widePanel();
         DatabaseTable table = (DatabaseTable) field(panel, "dataTable");
@@ -229,6 +238,103 @@ public final class TableColumnsConcepts {
     }
 
     private static JButton overlayAnchor;
+
+    /** The built feature: production GridColumns, ColumnsPopup and header menu, driven through their package-private API. */
+    private static void production(String step, String name) throws Exception {
+        sideOverlay = null;
+        TableDataEditorPanel panel = widePanel();
+        DatabaseTable table = (DatabaseTable) field(panel, "dataTable");
+        if (fontTwo) {
+            table.setRowHeight(table.getFontMetrics(table.getFont()).getHeight() + JBUI.scale(8));
+            ((JTable) ((JScrollPane) field(panel, "dataScroll")).getRowHeader().getView()).setRowHeight(table.getRowHeight());
+        }
+        table.putClientProperty(com.intellij.ui.render.RenderingUtil.ALWAYS_PAINT_SELECTION_AS_FOCUSED, true);
+        table.setSelectionBackground(JBUI.CurrentTheme.Table.Selection.background(true));
+        table.setSelectionForeground(JBUI.CurrentTheme.Table.Selection.foreground(true));
+        TableCellRenderer renderer = table.getDefaultRenderer(Object.class);
+        table.setDefaultRenderer(Object.class, (t, value, isSelected, focus, row, column) ->
+                renderer.getTableCellRendererComponent(t, value, t.isCellSelected(row, column), focus, row, column));
+        JScrollPane scroll = (JScrollPane) field(panel, "dataScroll");
+        Object columns = field(panel, "gridColumns");
+        if (!step.equals("p-03-menu") && !step.equals("p-07-grip-hover")) {
+            call(columns, "hide", List.of("phone", "postcode", "avatar"));
+            call(columns, "pin", "id");
+            call(columns, "pin", "name");
+        }
+        int scrollX = step.equals("p-02-pinned") ? s(430) : 0;
+        Component overlay = null;
+        Point at = null;
+        Runnable select = () -> { };
+        switch (step) {
+            case "p-01-popup", "p-06-filter" -> {
+                Class<?> type = Class.forName("com.segfault03.ideadb.ui.ColumnsPopup");
+                var make = type.getDeclaredConstructor(Class.forName("com.segfault03.ideadb.ui.GridColumns")); make.setAccessible(true);
+                Object popup = make.newInstance(columns);
+                if (step.equals("p-06-filter")) ((SearchTextField) field(popup, "search")).setText("at");
+                JList<?> list = (JList<?>) field(popup, "list");
+                list.setSelectedIndex(step.equals("p-06-filter") ? 0 : 4);
+                JComponent content = (JComponent) field(popup, "content");
+                content.setBorder(BorderFactory.createLineBorder(JBUI.CurrentTheme.Popup.borderColor(true)));
+                overlay = content;
+                overlayAnchor = (JButton) field(panel, "columnsBtn");
+                at = new Point(-1, -1);
+            }
+            case "p-03-menu" -> {
+                Method menu = panel.getClass().getDeclaredMethod("headerMenu", int.class); menu.setAccessible(true);
+                JPopupMenu popup = (JPopupMenu) menu.invoke(panel, 3);
+                for (Component item : popup.getComponents()) if (item instanceof JMenuItem menuItem && menuItem.getText().equals("Hide Column")) menuItem.setArmed(true);
+                select = () -> table.setSelectedHeaderColumn(3);
+                overlay = popup;
+                at = new Point(-2 - 3, 40);
+            }
+            case "p-04-grip" -> {
+                Field grip = columns.getClass().getDeclaredField("gripTarget"); grip.setAccessible(true); grip.set(columns, 3);
+            }
+            case "p-07-grip-hover" -> {
+                Field hover = columns.getClass().getDeclaredField("gripHover"); hover.setAccessible(true); hover.set(columns, true);
+            }
+            case "p-05-record" -> {
+                Method visible = panel.getClass().getDeclaredMethod("setInspectorVisible", boolean.class); visible.setAccessible(true);
+                visible.invoke(panel, true);
+                com.intellij.ui.components.JBTabbedPane side = (com.intellij.ui.components.JBTabbedPane) field(panel, "sidePanel");
+                side.setSelectedIndex(1);
+                sideOverlay = side;
+                select = () -> table.changeSelection(4, 2, false, false);
+            }
+            default -> { }
+        }
+        if (step.equals("p-05-record")) inspectorWidth(panel);
+        render(panel, table, null, scroll, scrollX, select, overlay, at, false, step, null, name);
+    }
+
+    /**
+     * Headless renderer components have no peer, so CellRendererPane's validate() never lays out a composite cell and the
+     * list prints blank rows. The study lays out and paints the production renderer's cells itself, in list order.
+     */
+    @SuppressWarnings("unchecked")
+    private static void paintListCells(Graphics2D graphics, JComponent root, JList<?> list) {
+        JList<Object> raw = (JList<Object>) list;
+        Rectangle view = SwingUtilities.convertRectangle(list.getParent(), new Rectangle(0, 0, list.getParent().getWidth(), list.getParent().getHeight()), root);
+        Graphics2D clip = (Graphics2D) graphics.create(view.x, view.y, view.width, view.height);
+        int y = 0;
+        for (int index = 0; index < raw.getModel().getSize() && y < view.height; index++) {
+            Component cell = raw.getCellRenderer().getListCellRendererComponent(raw, raw.getModel().getElementAt(index), index, raw.isSelectedIndex(index), false);
+            int height = cell.getPreferredSize().height;
+            cell.setSize(view.width, height);
+            for (int pass = 0; pass < 2; pass++) layoutTree(cell);
+            Graphics2D row = (Graphics2D) clip.create(0, y, view.width, height);
+            cell.printAll(row);
+            row.dispose();
+            y += height;
+        }
+        clip.dispose();
+    }
+
+    private static Object call(Object target, String method, Object argument) throws Exception {
+        for (Method candidate : target.getClass().getDeclaredMethods())
+            if (candidate.getName().equals(method) && candidate.getParameterCount() == 1) { candidate.setAccessible(true); return candidate.invoke(target, argument); }
+        throw new NoSuchMethodException(method);
+    }
     private static JComponent sideOverlay;
 
     private static Point headerPoint(JComponent panel, JTable table, int modelColumn, int dx) {
@@ -531,7 +637,8 @@ public final class TableColumnsConcepts {
         table.setSize(table.getPreferredSize());
         table.setAutoscrolls(false);
         select.run();
-        if (step.equals("c-03-pinned") || step.equals("c-01-tab")) table.changeSelection(4, 2, false, false);
+        if (step.equals("p-05-record")) { }
+        else if (step.equals("c-03-pinned") || step.equals("c-01-tab")) table.changeSelection(4, 2, false, false);
         else if (step.contains("pinned")) table.changeSelection(4, table.convertColumnIndexToView(7), false, false);
         else if (!step.startsWith("m-") && !step.contains("menu")) table.changeSelection(4, 0, false, false);
         if (step.contains("menu")) table.getSelectionModel().clearSelection();
@@ -574,6 +681,7 @@ public final class TableColumnsConcepts {
             for (int pass = 0; pass < 3; pass++) layoutTree(overlay);
             Graphics2D g = (Graphics2D) graphics.create(rect.x, rect.y, rect.width, rect.height);
             overlay.printAll(g);
+            if (overlay instanceof JComponent box && find(box, JList.class) instanceof JList<?> list) paintListCells(g, box, list);
             g.dispose();
         }
         graphics.dispose();

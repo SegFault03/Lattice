@@ -631,10 +631,12 @@ public final class UiPreview {
         for (boolean metadataArrives : new boolean[]{false, true}) {
             var config = config(DatabaseType.HSQLDB);
             var store = new com.segfault03.ideadb.state.TableDraftState();
+            var layouts = new com.segfault03.ideadb.state.ColumnLayoutState();
             var project = (com.intellij.openapi.project.Project)Proxy.newProxyInstance(
                     com.intellij.openapi.project.Project.class.getClassLoader(), new Class<?>[]{com.intellij.openapi.project.Project.class},
                     (proxy, method, args) -> switch (method.getName()) {
-                        case "getService" -> args[0] == com.segfault03.ideadb.state.TableDraftState.class ? store : null;
+                        case "getService" -> args[0] == com.segfault03.ideadb.state.TableDraftState.class ? store
+                                : args[0] == com.segfault03.ideadb.state.ColumnLayoutState.class ? layouts : null;
                         case "isDisposed", "isDefault", "isInitialized" -> false;
                         case "hashCode" -> System.identityHashCode(proxy);
                         case "equals" -> proxy == args[0];

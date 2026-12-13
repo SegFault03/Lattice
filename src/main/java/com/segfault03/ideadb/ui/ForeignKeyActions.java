@@ -237,7 +237,7 @@ final class ForeignKeyActions {
             types.put(name, model.grid().types().get(column));
         }
         String origin = rowName(row);
-        Rectangle at = grid.getCellRect(grid.convertRowIndexToView(row), grid.convertColumnIndexToView(cell[1]), true);
+        Rectangle at = grid.visibleCellRect(grid.convertRowIndexToView(row), grid.convertColumnIndexToView(cell[1]), true);
         ConnectionConfig config = host.config();
         String database = host.database(), table = host.table().getName();
         host.status("Finding rows referencing " + origin + "…", DatabaseUi.Tone.BUSY);
@@ -381,7 +381,7 @@ final class ForeignKeyActions {
         JBLabel keys = new JBLabel((SystemInfo.isMac ? "⌘-Click" : "Ctrl+Click") + " or " + keyText(IdeActions.ACTION_GOTO_DECLARATION, "Ctrl+B") + " to open");
         keys.setForeground(UIManager.getColor("Label.disabledForeground"));
         content.add(keys);
-        Rectangle rect = grid.getCellRect(grid.convertRowIndexToView(cell[0]), grid.convertColumnIndexToView(cell[1]), true);
+        Rectangle rect = grid.visibleCellRect(grid.convertRowIndexToView(cell[0]), grid.convertColumnIndexToView(cell[1]), true);
         hint = JBPopupFactory.getInstance().createComponentPopupBuilder(content, null)
                 .setRequestFocus(false).setFocusable(false).setResizable(false).setMovable(false).setCancelOnClickOutside(true).createPopup();
         hint.show(new RelativePoint(grid, new Point(rect.x + JBUI.scale(8), rect.y + rect.height + JBUI.scale(4))));

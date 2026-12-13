@@ -9,6 +9,26 @@ import java.awt.event.MouseEvent;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DatabaseTableTest {
+    @Test void pinnedColumnsTakeThePointerAtTheViewportEdgeAndScrollingCellsClearThem() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var table = new DatabaseTable(new DefaultTableModel(new Object[][]{{1, "one", "a", "b", "c"}}, new Object[]{"id", "name", "x", "y", "z"}));
+            for (int column = 0; column < 5; column++) table.getColumnModel().getColumn(column).setPreferredWidth(100);
+            JScrollPane scroll = table.createScrollPane();
+            scroll.setSize(260, 120);
+            scroll.doLayout();
+            table.setSize(500, 28);
+            table.doLayout();
+            table.setPinnedColumns(1);
+            scroll.getViewport().setViewPosition(new Point(200, 0));
+            assertEquals(0, table.columnAtPoint(new Point(250, 5)), "the pinned id column is drawn at the left edge");
+            assertEquals(3, table.columnAtPoint(new Point(350, 5)));
+            assertEquals(250, table.getTableHeader().getHeaderRect(0).x + 50);
+            table.scrollRectToVisible(table.getCellRect(0, 2, true));
+            assertEquals(100, scroll.getViewport().getViewPosition().x, "column x clears the 100 px pinned area");
+            table.scrollRectToVisible(table.getCellRect(0, 0, true));
+            assertEquals(100, scroll.getViewport().getViewPosition().x, "a pinned cell never scrolls the grid sideways");
+        });
+    }
     @Test void headerSelectionClearsBodySelectionAndItsFormerFocusCell() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             var table = new DatabaseTable(new DefaultTableModel(new Object[][]{{1, "one"}, {2, "two"}},

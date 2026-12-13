@@ -88,6 +88,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private JButton addRowBtn;
 
     private DatabaseTable dataTable;
+    private GridColumns gridColumns;
+    private JButton columnsBtn;
     private GridTableModel tableModel;
     private GridClipboardActions clipboard;
     private ForeignKeyActions foreignKeys;
@@ -325,12 +327,17 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             Component invoker = (Component) e.getSource();
             options.show(invoker, 0, invoker.getHeight());
         });
+        columnsBtn = DatabaseUi.action("Columns", AllIcons.Nodes.DataColumn, "Show, hide, order and pin columns (Ctrl+F12)");
+        columnsBtn.setBorder(JBUI.Borders.empty(4, 7));
+        columnsBtn.setIconTextGap(JBUI.scale(3));
+        columnsBtn.getAccessibleContext().setAccessibleName("Columns");
+        columnsBtn.addActionListener(e -> showColumnsPopup((Component) e.getSource()));
         inspectBtn = DatabaseUi.action("Inspect", AllIcons.Actions.Preview, "Show cell inspector (Alt+Enter)");
         inspectBtn.getAccessibleContext().setAccessibleName("Toggle cell inspector (Alt+Enter)");
         inspectBtn.addActionListener(e -> toggleInspector());
         JComponent toolbar = DatabaseActionToolbar.create(this, "Table actions",
                 refreshBtn, null, addRowBtn, delRowBtn, null, saveBtn, revertBtn, null,
-                exportBtn, consoleBtn, optionsBtn, inspectBtn, null, autoRefreshCombo);
+                exportBtn, consoleBtn, optionsBtn, columnsBtn, inspectBtn, null, autoRefreshCombo);
         operationControls.addAll(List.of(refreshBtn, filterBtn, clearFilterBtn, addRowBtn, delRowBtn, exportBtn,
                 consoleBtn, optionsBtn, autoRefreshCombo, whereInput.component(), orderInput.component(),
                 pageSizeCombo, prevPageBtn, nextPageBtn));
@@ -445,6 +452,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             }
         });
         foreignKeys.install(cellMenu);
+        registerColumnShortcuts();
         try { foreignKeys.registerShortcuts(clipboardShortcuts); }
         catch (RuntimeException noActionSystem) { /* previews: the table's own bindings */ }
         dataTable.setComponentPopupMenu(cellMenu);
@@ -498,6 +506,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         JPanel gutterCorner = new JPanel();
         gutterCorner.setBackground(dataTable.getTableHeader().getBackground());
         dataScroll.setCorner(ScrollPaneConstants.UPPER_LEFT_CORNER, gutterCorner);
+        gridColumns = new GridColumns(dataTable, dataScroll,
+                project == null ? null : com.segfault03.ideadb.state.ColumnLayoutState.getInstance(project).get(draftKey()), this::columnLayoutChanged);
+        updateColumnsButton();
         cellDetails = new CellDetailsPanel(new CellDetailsPanel.Actions() {
             @Override public void apply(CellDetailsPanel.Cell cell, String text) { changeInspectedCell(cell, text); }
             @Override public void setNull(CellDetailsPanel.Cell cell) { changeInspectedCell(cell, null); }
@@ -931,6 +942,23 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         clear.setEnabled(sortable && !appliedOrder.isBlank());
         menu.add(ascending); menu.add(descending); menu.add(add); menu.add(clear);
         menu.addSeparator();
+        JMenuItem hide = new JMenuItem("Hide Column", AllIcons.Actions.ToggleVisibility);
+        hide.setAccelerator(HIDE_COLUMN);
+        hide.addActionListener(event -> hideColumns(List.of(column)));
+        hide.setEnabled(dataTable.getColumnCount() > 1);
+        boolean pinned = gridColumns.layout().pinned().contains(column);
+        JMenuItem pin = new JMenuItem(pinned ? "Unpin Column" : "Pin Column", AllIcons.General.Pin);
+        pin.setToolTipText(pinned ? null : "Keep this column in view while the grid scrolls sideways");
+        pin.addActionListener(event -> { if (pinned) gridColumns.unpin(column); else gridColumns.pin(column); });
+        int hiddenCount = gridColumns.hiddenCount();
+        JMenuItem showAll = new JMenuItem(hiddenCount == 0 ? "Show All Columns" : "Show All Columns (" + hiddenCount + " hidden)");
+        showAll.setEnabled(hiddenCount > 0);
+        showAll.addActionListener(event -> gridColumns.showAll());
+        JMenuItem manage = new JMenuItem("Columns…", AllIcons.Nodes.DataColumn);
+        manage.setAccelerator(COLUMNS_POPUP);
+        manage.addActionListener(event -> showColumnsPopup(null));
+        menu.add(hide); menu.add(pin); menu.add(showAll); menu.add(manage);
+        menu.addSeparator();
         JMenuItem inspect = new JMenuItem("Inspect Column", AllIcons.Actions.Preview);
         inspect.addActionListener(event -> {
             if (!finishGridCellEditing()) return;
@@ -940,6 +968,91 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
         menu.add(inspect);
         return menu;
+    }
+
+    private static final KeyStroke HIDE_COLUMN = KeyStroke.getKeyStroke(KeyEvent.VK_0,
+            com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
+    private static final KeyStroke COLUMNS_POPUP = KeyStroke.getKeyStroke(KeyEvent.VK_F12,
+            com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
+
+    /** Ctrl+0 hides the selected columns (Excel's binding); Ctrl+F12 opens the Columns popup (the JetBrains data editor's). */
+    private void registerColumnShortcuts() {
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(HIDE_COLUMN, "lattice.hideColumns");
+        dataTable.getActionMap().put("lattice.hideColumns", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { hideSelectedColumns(); }
+        });
+        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(COLUMNS_POPUP, "lattice.columns");
+        dataTable.getActionMap().put("lattice.columns", new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) { showColumnsPopup(null); }
+        });
+        try {
+            // The IDE keymap binds both keys (Go to Bookmark 0, File Structure); inside the grid these win.
+            new com.intellij.openapi.project.DumbAwareAction() {
+                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { hideSelectedColumns(); }
+                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() {
+                    return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT;
+                }
+            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(HIDE_COLUMN), dataTable, clipboardShortcuts);
+            new com.intellij.openapi.project.DumbAwareAction() {
+                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { showColumnsPopup(null); }
+                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() {
+                    return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT;
+                }
+            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(COLUMNS_POPUP), dataTable, clipboardShortcuts);
+        } catch (RuntimeException noActionSystem) { /* previews: the table's own bindings above */ }
+    }
+
+    private void hideSelectedColumns() {
+        if (dataTable.getSelectedHeaderColumn() >= 0) { hideColumns(List.of(tableModel.grid().column(dataTable.getSelectedHeaderColumn()))); return; }
+        List<String> names = new ArrayList<>();
+        for (int view : dataTable.getSelectedColumns()) names.add(tableModel.grid().column(dataTable.convertColumnIndexToModel(view)));
+        if (!names.isEmpty()) hideColumns(names);
+    }
+
+    private void hideColumns(List<String> names) {
+        if (!finishGridCellEditing()) return;
+        int before = gridColumns.hiddenCount();
+        gridColumns.hide(names);
+        if (gridColumns.hiddenCount() == before)
+            DatabaseUi.status(statusLabel, "At least one column stays shown", DatabaseUi.Tone.WARNING);
+    }
+
+    private void showColumnsPopup(Component anchor) {
+        if (!finishGridCellEditing()) return;
+        Component target = anchor;
+        if (target == null) {
+            // The toolbar shows a copy of the button when it overflows; open under whichever one is on screen.
+            target = columnsBtn.isShowing() ? columnsBtn : null;
+        }
+        ColumnsPopup.show(gridColumns, target, dataScroll);
+    }
+
+    private void columnLayoutChanged(com.segfault03.ideadb.grid.ColumnLayout layout) {
+        if (project != null) {
+            var store = com.segfault03.ideadb.state.ColumnLayoutState.getInstance(project);
+            store.put(draftKey(), layout.isNatural(gridColumns.allColumns()) ? null : layout);
+        }
+        updateColumnsButton();
+        int total = gridColumns.allColumns().size(), hidden = gridColumns.hiddenCount();
+        DatabaseUi.status(statusLabel, (total - hidden) + " of " + total + " columns shown"
+                + (hidden > 0 ? " · " + hidden + " hidden" : "")
+                + (layout.pinnedShown() > 0 ? " · " + layout.pinnedShown() + " pinned" : ""), DatabaseUi.Tone.NORMAL);
+        if (recordTab()) recordPanel.follow();
+        findBar.refresh();
+        updatePendingChangesState();
+    }
+
+    private void updateColumnsButton() {
+        int hidden = gridColumns == null ? 0 : gridColumns.hiddenCount();
+        columnsBtn.setText(hidden == 0 ? "Columns" : "Columns · " + hidden + " hidden");
+        columnsBtn.getAccessibleContext().setAccessibleDescription(hidden == 0 ? null : hidden + " columns hidden");
+        columnsBtn.revalidate();
+    }
+
+    /** " · 3 of 14 columns hidden" while any column is hidden, so hidden data is never silently missing. */
+    private String hiddenColumnsNote() {
+        int hidden = gridColumns == null ? 0 : gridColumns.hiddenCount();
+        return hidden == 0 ? "" : " · " + hidden + " of " + gridColumns.allColumns().size() + " columns hidden";
     }
 
     static boolean canApplyFilter(String where, String order, String appliedWhere, String appliedOrder) {
@@ -1076,6 +1189,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                     // Columns sized while the table was empty fit only their headers; fit them once more when loaded rows arrive.
                     if (schemaChanged || !columnsFittedToRows && !result.getRows().isEmpty()) {
                         dataTable.sizeColumnsToContent();
+                        gridColumns.restoreWidths();
                         columnsFittedToRows = !result.getRows().isEmpty();
                     }
                     else if (samePage && selectedRow >= 0 && selectedRow < dataTable.getRowCount() && selectedColumn >= 0) {
@@ -1097,6 +1211,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                             QueryResult.formatRowCount(result.getRows().size()), result.getExecutionTimeMs(),
                             totalRowCount >= 0 ? String.valueOf(totalRowCount) : "not counted")
                             + (sorted.isEmpty() ? "" : " · Sorted by " + String.join(", ", sorted.stream().map(SortOrder.Key::column).toList()))
+                            + hiddenColumnsNote()
                             + (unstablePages ? " · No primary key: set ORDER BY for stable pages" : ""),
                             unstablePages ? DatabaseUi.Tone.WARNING : successNote != null ? DatabaseUi.Tone.SUCCESS : DatabaseUi.Tone.NORMAL);
                     loadSummary = statusLabel.getText();

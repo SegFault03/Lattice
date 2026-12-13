@@ -125,8 +125,9 @@ final class GridFindBar extends JPanel {
                 // Staged rows stay in view, so an edit never makes its own row disappear.
                 if (model.grid().isNew(index) || model.grid().isDeleted(index)) return true;
                 for (int column = 0; column < model.getColumnCount(); column++) if (model.grid().isModified(index, column)) return true;
-                for (int column = 0; column < model.getColumnCount(); column++)
-                    if (GridFind.matches(model.getValueAt(index, column), query, caseSensitive)) return true;
+                // Hidden columns are not searched: a row kept for a match must show it.
+                for (int view = 0; view < table.getColumnCount(); view++)
+                    if (GridFind.matches(model.getValueAt(index, table.convertColumnIndexToModel(view)), query, caseSensitive)) return true;
                 return false;
             }
         } : null);

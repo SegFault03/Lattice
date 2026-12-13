@@ -25,6 +25,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.6 undo and redo | `grid/GridModelTest` (`undoAndRedo…`) | Steps, grouping, no-op edits, redo dropped by a new step, history cleared on reload |
 | T1.7 record view | `ui/RecordPanelTest` | Staging from a field, following the selection, NULL markers, field filter |
 | T1.8 foreign key navigation | `ui/ForeignKeyActionsTest`, `provider/MetadataRelationshipTest` | Ctrl+Click on a key opens the referenced row without toggling the selection; NULL keys and plain columns stay ordinary clicks; several keys filter with IN; referencing columns read from the driver |
+| T1.10 column layout | `grid/ColumnLayoutTest`, `ui/DatabaseTableTest` | Saved layouts survive added and dropped columns; moves never cross the pinned edge; hidden columns keep their slots and the last shown column cannot hide; the freeze grip's pin count; pinned columns take the pointer at the viewport edge and scrolling cells clear them |
 | T1.9 selection aggregates | `grid/SelectionAggregatesTest`, `ui/SelectionAggregateReadoutTest` | NULL, DEFAULT, text, NaN and infinities skipped like SQL aggregates; distinct by numeric value; scale cap and scientific notation; dates and date-times on one timeline, mixed kinds without min/max; the footer's fallback; the two-cell threshold and rows marked for deletion left out |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
@@ -193,7 +194,25 @@ Use a text editor or spreadsheet to inspect and prepare clipboard contents.
 | 10 | Select `total` in rows 1-4, then mark row 2 for deletion (**−**). | The readout drops to 3 cells and the sum leaves out row 2. |
 | 11 | Select a single cell and press Ctrl+Shift+C. | No readout, so the IDE's Copy Path runs as usual. |
 
-### 3.10 Cross-cutting
+### 3.10 Column hide, reorder and pin (T1.10)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Open `customers`, click **Columns** in the toolbar. | A list of every column with its type under **Scrolling**; typing "at" narrows it; Escape closes. |
+| 2 | In the list, press Space on `notes` and `avatar`. | They strike through; the grid drops them; the button reads "Columns · 2 hidden"; the footer says "2 of N columns hidden". |
+| 3 | Select a cell in `email`, press Ctrl+0 (Cmd+0). | `email` hides. With one column left, Hide Column is disabled and Ctrl+0 shows a warning. |
+| 4 | Right-click the `name` header, **Pin Column**. Scroll right. | `name` moves left under **Pinned** and stays in place while the rest scroll, with a divider line; clicking and editing pinned cells works at any scroll position. |
+| 5 | Drag the grip in the middle of the pinned edge two columns right, release. | A line, tint and "Pin 3 columns" label follow the drag; three columns are pinned. Dragging back to the start unpins all. |
+| 6 | Drag a scrolling header left past the pinned edge. Drag a pinned header. | The column stops at the first scrolling slot; pinned headers do not drag. |
+| 7 | In the list, Alt+Down on a column; resize a column in the grid. | The grid order and width follow. |
+| 8 | Close and reopen the table, then restart the IDE. | Order, hidden, pinned and widths are restored. |
+| 9 | Rename the table from the explorer. | The layout follows the new name. |
+| 10 | Shift+Enter on a row with hidden columns. | Record lists shown fields in grid order, then hidden ones marked "hidden in grid". |
+| 11 | Ctrl+F, type a value only in a hidden column, enable Matching rows only. | Rows are not matched by hidden columns. |
+| 12 | **Columns**, **Reset Layout**. | Natural order and widths, nothing hidden or pinned; the button reads "Columns". |
+| 13 | Repeat 2 and 4 in dark and at font scale 2.0. | Struck-through names, pin icons and the pinned divider stay legible. |
+
+### 3.11 Cross-cutting
 
 | # | Steps | Expected |
 |---|---|---|

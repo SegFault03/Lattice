@@ -74,6 +74,152 @@ public final class DatabaseTable extends JBTable {
         super.changeSelection(row, column, toggle, extend);
     }
 
+    /** The pinned edge: the border colour one step stronger than the grid lines, so the pinned area reads as one block. */
+    public static final Color PIN_EDGE = new JBColor(0xC9CCD6, 0x4E5157);
+
+    private int pinnedColumns;
+    // BasicTableUI and BasicTableHeaderUI lay columns out from the first painted one onwards, so while they paint, pinned
+    // columns report their real place; the pinned overlay is painted afterwards.
+    private boolean unshifted;
+    private final CellRendererPane pinnedPane = new CellRendererPane();
+    private java.util.function.Predicate<MouseEvent> headerMouseFilter;
+    private java.util.function.Consumer<Graphics2D> headerOverlay, gridOverlay;
+
+    /**
+     * Keeps the first {@code count} view columns in view while the grid scrolls sideways: they are painted over the
+     * scrolled columns at the viewport's left edge and take the pointer there. Selection, editing and rendering are the
+     * table's own, so every grid feature works on pinned cells unchanged.
+     */
+    public void setPinnedColumns(int count) {
+        int next = Math.max(0, Math.min(count, getColumnCount()));
+        if (next == pinnedColumns) return;
+        pinnedColumns = next;
+        repaint();
+        getTableHeader().repaint();
+    }
+
+    public int getPinnedColumns() { return pinnedColumns == 0 ? 0 : Math.min(pinnedColumns, getColumnCount()); }
+
+    public int pinnedWidth() {
+        int width = 0;
+        for (int column = 0; column < getPinnedColumns(); column++) width += getColumnModel().getColumn(column).getWidth();
+        return width;
+    }
+
+    /** How far the grid is scrolled sideways: the left edge of the pinned area in table coordinates. */
+    public int scrollOffset() { return getParent() instanceof JViewport viewport ? viewport.getViewPosition().x : 0; }
+
+    private boolean shifting() { return getPinnedColumns() > 0 && !unshifted; }
+
+    /** Where a cell is on screen in table coordinates: pinned cells sit at the viewport's left edge. */
+    public Rectangle visibleCellRect(int row, int column, boolean spacing) {
+        Rectangle rect = getCellRect(row, column, spacing);
+        if (shifting() && column >= 0 && column < getPinnedColumns()) rect.x += scrollOffset();
+        return rect;
+    }
+
+    private Runnable columnsCreated;
+
+    /** Runs after the table rebuilds its columns from the model (a new result shape), so a column layout can be reapplied. */
+    public void setColumnsCreatedListener(Runnable listener) { columnsCreated = listener; }
+
+    @Override public void createDefaultColumnsFromModel() {
+        super.createDefaultColumnsFromModel();
+        if (columnsCreated != null) columnsCreated.run();
+    }
+
+    /** Mouse events on the header go to {@code filter} first; it returns true when it took the event (the freeze grip). */
+    public void setHeaderMouseFilter(java.util.function.Predicate<MouseEvent> filter) { headerMouseFilter = filter; }
+
+    /** Painted last on the header and on the grid, in their own coordinates (the freeze grip and its drag). */
+    public void setPinOverlays(java.util.function.Consumer<Graphics2D> header, java.util.function.Consumer<Graphics2D> grid) {
+        headerOverlay = header;
+        gridOverlay = grid;
+    }
+
+    @Override public int columnAtPoint(Point point) {
+        if (shifting()) {
+            int x = point.x - scrollOffset();
+            if (x >= 0 && x < pinnedWidth()) return super.columnAtPoint(new Point(x, point.y));
+        }
+        return super.columnAtPoint(point);
+    }
+
+    @Override public void scrollRectToVisible(Rectangle rect) {
+        int pinned = getPinnedColumns();
+        if (pinned > 0 && !unshifted && rect != null) {
+            int width = pinnedWidth();
+            // A pinned cell is always in view sideways; a scrolling cell must clear the pinned area.
+            if (rect.x < width) rect = new Rectangle(scrollOffset() + width, rect.y, 0, rect.height);
+            else rect = new Rectangle(rect.x - width, rect.y, rect.width + width, rect.height);
+        }
+        super.scrollRectToVisible(rect);
+    }
+
+    // A cell repaint may land under the pinned area, or be a pinned cell painted elsewhere: repaint its whole row band.
+    @Override public void repaint(long time, int x, int y, int width, int height) {
+        if (getPinnedColumns() > 0 && !unshifted) super.repaint(time, 0, y, getWidth(), height);
+        else super.repaint(time, x, y, width, height);
+    }
+
+    @Override public boolean editCellAt(int row, int column, java.util.EventObject event) {
+        boolean editing = super.editCellAt(row, column, event);
+        if (editing) placePinnedEditor();
+        return editing;
+    }
+
+    /** Keeps the editor of a pinned cell over that cell as the grid scrolls sideways. */
+    public void placePinnedEditor() {
+        if (isEditing() && getEditorComponent() != null && getEditingColumn() < getPinnedColumns())
+            getEditorComponent().setBounds(visibleCellRect(getEditingRow(), getEditingColumn(), false));
+    }
+
+    @Override protected void paintComponent(Graphics graphics) {
+        unshifted = true;
+        try { super.paintComponent(graphics); } finally { unshifted = false; }
+        int pinned = getPinnedColumns();
+        if (pinned == 0) { if (gridOverlay != null) gridOverlay.accept((Graphics2D) graphics); return; }
+        int left = scrollOffset(), width = pinnedWidth();
+        Rectangle clip = graphics.getClipBounds() == null ? new Rectangle(0, 0, getWidth(), getHeight()) : graphics.getClipBounds();
+        Graphics2D copy = (Graphics2D) graphics.create();
+        try {
+            if (left > 0 && getRowCount() > 0) {
+                copy.clipRect(left, clip.y, width, clip.height);
+                copy.setColor(getBackground());
+                copy.fillRect(left, clip.y, width, clip.height);
+                int first = Math.max(0, rowAtPoint(new Point(0, clip.y)));
+                int last = rowAtPoint(new Point(0, clip.y + clip.height - 1));
+                if (last < 0) last = getRowCount() - 1;
+                for (int row = first; row <= last; row++) {
+                    for (int column = 0; column < pinned; column++) {
+                        if (isEditing() && row == getEditingRow() && column == getEditingColumn()) continue;
+                        Rectangle cell = getCellRect(row, column, false);
+                        Component renderer = prepareRenderer(getCellRenderer(row, column), row, column);
+                        pinnedPane.paintComponent(copy, renderer, this, cell.x + left, cell.y, cell.width, cell.height, true);
+                    }
+                }
+                pinnedPane.removeAll();
+                copy.setColor(getGridColor());
+                if (getShowHorizontalLines())
+                    for (int row = first; row <= last; row++) {
+                        Rectangle cell = getCellRect(row, 0, true);
+                        copy.fillRect(left, cell.y + cell.height - 1, width, 1);
+                    }
+                if (getShowVerticalLines()) {
+                    int x = left;
+                    for (int column = 0; column < pinned; column++) {
+                        x += getColumnModel().getColumn(column).getWidth();
+                        copy.fillRect(x - 1, clip.y, 1, clip.height);
+                    }
+                }
+            }
+        } finally { copy.dispose(); }
+        graphics.setColor(PIN_EDGE);
+        int bottom = getRowCount() == 0 ? 0 : getCellRect(getRowCount() - 1, 0, true).y + getRowHeight();
+        graphics.fillRect(left + width - 1, clip.y, 1, Math.max(0, Math.min(clip.y + clip.height, bottom) - clip.y));
+        if (gridOverlay != null) gridOverlay.accept((Graphics2D) graphics);
+    }
+
     public DatabaseTable(TableModel model) {
         super(model);
         setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -87,6 +233,7 @@ public final class DatabaseTable extends JBTable {
         getTableHeader().putClientProperty(com.intellij.ui.render.RenderingUtil.PAINT_HOVERED_BACKGROUND, Boolean.FALSE);
         getTableHeader().setReorderingAllowed(false);
         getTableHeader().setDefaultRenderer(new HeaderRenderer());
+        add(pinnedPane);
         ToolTipManager.sharedInstance().unregisterComponent(this);
         ToolTipManager.sharedInstance().unregisterComponent(getTableHeader());
     }
@@ -123,6 +270,26 @@ public final class DatabaseTable extends JBTable {
             }
             @Override public String getToolTipText(MouseEvent event) { return null; }
             @Override public Point getToolTipLocation(MouseEvent event) { return null; }
+            @Override public int columnAtPoint(Point point) {
+                if (shifting()) {
+                    int x = point.x - scrollOffset();
+                    if (x >= 0 && x < pinnedWidth()) return super.columnAtPoint(new Point(x, point.y));
+                }
+                return super.columnAtPoint(point);
+            }
+            @Override public Rectangle getHeaderRect(int column) {
+                Rectangle rect = super.getHeaderRect(column);
+                if (shifting() && column >= 0 && column < getPinnedColumns()) rect.x += scrollOffset();
+                return rect;
+            }
+            @Override protected void processMouseEvent(MouseEvent event) {
+                if (headerMouseFilter != null && headerMouseFilter.test(event)) { event.consume(); return; }
+                super.processMouseEvent(event);
+            }
+            @Override protected void processMouseMotionEvent(MouseEvent event) {
+                if (headerMouseFilter != null && headerMouseFilter.test(event)) { event.consume(); return; }
+                super.processMouseMotionEvent(event);
+            }
             @Override protected void paintComponent(Graphics graphics) {
                 // Header viewports can stretch beyond an AUTO_RESIZE_OFF table.
                 // Keep native header painting within the actual column bounds.
@@ -133,8 +300,11 @@ public final class DatabaseTable extends JBTable {
                     int width = getColumnModel().getTotalColumnWidth();
                     int x = getComponentOrientation().isLeftToRight() ? 0 : getWidth() - width;
                     copy.clipRect(x, 0, width, getHeight());
-                    super.paintComponent(copy);
+                    unshifted = true;
+                    try { super.paintComponent(copy); } finally { unshifted = false; }
+                    paintPinnedHeader(this, copy);
                 } finally { copy.dispose(); }
+                if (headerOverlay != null) headerOverlay.accept((Graphics2D) graphics);
             }
             @Override public void updateUI() {
                 // A replacement BasicTableHeaderUI starts with a resize cursor in
@@ -145,6 +315,25 @@ public final class DatabaseTable extends JBTable {
                 if (getParent() instanceof JViewport viewport) viewport.setBackground(DatabaseTable.this.getBackground());
             }
         };
+    }
+
+    private void paintPinnedHeader(JTableHeader header, Graphics2D graphics) {
+        int pinned = getPinnedColumns();
+        if (pinned == 0) return;
+        int left = scrollOffset();
+        if (left > 0) {
+            int x = left;
+            for (int column = 0; column < pinned; column++) {
+                javax.swing.table.TableColumn tableColumn = getColumnModel().getColumn(column);
+                javax.swing.table.TableCellRenderer renderer = tableColumn.getHeaderRenderer() != null ? tableColumn.getHeaderRenderer() : header.getDefaultRenderer();
+                Component cell = renderer.getTableCellRendererComponent(this, tableColumn.getHeaderValue(), false, false, -1, column);
+                pinnedPane.paintComponent(graphics, cell, header, x, 0, tableColumn.getWidth(), header.getHeight(), true);
+                x += tableColumn.getWidth();
+            }
+            pinnedPane.removeAll();
+        }
+        graphics.setColor(PIN_EDGE);
+        graphics.fillRect(left + pinnedWidth() - 1, 0, 1, header.getHeight());
     }
 
     private Color headerBackground() {
@@ -169,14 +358,17 @@ public final class DatabaseTable extends JBTable {
 
     /** Fit real header/value metrics, with a cap for long text and wide result sets. */
     public void sizeColumnsToContent() {
-        for (int column = 0; column < getColumnCount(); column++) {
-            Component header = getTableHeader().getDefaultRenderer().getTableCellRendererComponent(
-                    this, getColumnModel().getColumn(column).getHeaderValue(), false, false, -1, column);
-            int width = header.getPreferredSize().width;
-            for (int row = 0; row < Math.min(getRowCount(), 50); row++)
-                width = Math.max(width, prepareRenderer(getCellRenderer(row, column), row, column).getPreferredSize().width);
-            getColumnModel().getColumn(column).setPreferredWidth(Math.max(JBUI.scale(72), Math.min(width + JBUI.scale(8), JBUI.scale(320))));
-        }
+        for (int column = 0; column < getColumnCount(); column++) sizeColumnToContent(column);
+    }
+
+    public void sizeColumnToContent(int column) {
+        if (column < 0 || column >= getColumnCount()) return;
+        Component header = getTableHeader().getDefaultRenderer().getTableCellRendererComponent(
+                this, getColumnModel().getColumn(column).getHeaderValue(), false, false, -1, column);
+        int width = header.getPreferredSize().width;
+        for (int row = 0; row < Math.min(getRowCount(), 50); row++)
+            width = Math.max(width, prepareRenderer(getCellRenderer(row, column), row, column).getPreferredSize().width);
+        getColumnModel().getColumn(column).setPreferredWidth(Math.max(JBUI.scale(72), Math.min(width + JBUI.scale(8), JBUI.scale(320))));
     }
 
     @Override public String getToolTipText(MouseEvent event) { return null; }

@@ -145,6 +145,7 @@
         <applicationService serviceImplementation="com.segfault03.ideadb.state.DatabaseSettingsState"/>
         <applicationService serviceImplementation="com.segfault03.ideadb.state.MetadataCacheState"/>
         <projectService serviceImplementation="com.segfault03.ideadb.state.TableDraftState"/>
+        <projectService serviceImplementation="com.segfault03.ideadb.state.ColumnLayoutState"/>
         <projectService serviceImplementation="com.segfault03.ideadb.state.RecentItemsState"/>
         <searchEverywhereContributor implementation="com.segfault03.ideadb.search.LatticeSearchContributor$Factory"/>
         <applicationService serviceImplementation="com.segfault03.ideadb.service.DatabaseTaskService"/>

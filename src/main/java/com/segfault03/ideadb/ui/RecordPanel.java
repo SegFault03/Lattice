@@ -18,6 +18,8 @@ import java.awt.*;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 
@@ -125,12 +127,17 @@ final class RecordPanel extends JPanel {
             c.insets = JBUI.insets(3, 0, 3, 8);
             int line = 0;
             JComponent refocus = null;
-            for (int view = 0; view < table.getColumnCount(); view++) {
-                int column = table.convertColumnIndexToModel(view);
+            // Shown columns in the grid's order, then columns hidden in the grid: the record always has every field.
+            List<Integer> order = new ArrayList<>();
+            for (int view = 0; view < table.getColumnCount(); view++) order.add(table.convertColumnIndexToModel(view));
+            int shown = order.size();
+            for (int column = 0; column < grid.columnCount(); column++) if (!order.contains(column)) order.add(column);
+            for (int at = 0; at < order.size(); at++) {
+                int column = order.get(at);
                 if (!query.isEmpty() && !grid.column(column).toLowerCase(Locale.ROOT).contains(query)) continue;
                 c.gridy = line++;
                 c.gridx = 0; c.weightx = 0; c.fill = GridBagConstraints.NONE;
-                fields.add(name(grid, column), c);
+                fields.add(name(grid, column, at >= shown), c);
                 c.gridx = 1; c.weightx = 1; c.fill = GridBagConstraints.HORIZONTAL;
                 JComponent value = value(grid, column);
                 fields.add(value, c);
@@ -151,7 +158,7 @@ final class RecordPanel extends JPanel {
         fields.repaint();
     }
 
-    private static JComponent name(GridModel grid, int column) {
+    private static JComponent name(GridModel grid, int column, boolean hidden) {
         JPanel name = new JPanel(new GridLayout(2, 1));
         name.setOpaque(false);
         name.add(new JBLabel(grid.column(column)));
@@ -159,6 +166,7 @@ final class RecordPanel extends JPanel {
         String type = grid.types().get(column).toLowerCase(Locale.ROOT);
         if (metadata != null && metadata.isPrimaryKey()) type += " · key";
         else if (metadata != null && metadata.isForeignKey()) type += " · foreign key";
+        if (hidden) type += " · hidden in grid";
         JBLabel kind = new JBLabel(type);
         kind.setForeground(UIManager.getColor("Label.disabledForeground"));
         kind.setFont(kind.getFont().deriveFont(kind.getFont().getSize2D() - 1f));
