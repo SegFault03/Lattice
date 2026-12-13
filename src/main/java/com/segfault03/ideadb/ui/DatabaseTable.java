@@ -194,9 +194,12 @@ public final class DatabaseTable extends JBTable {
     }
 
     @Override protected void paintComponent(Graphics graphics) {
-        placePinnedEditor();
+        // BasicTableUI moves the editor to the cell's unshifted bounds while painting it; a pinned editor stays where
+        // placePinnedEditor put it, so paint that cell as an ordinary one under the editor.
+        int pinnedEditing = isEditing() && getEditingColumn() < getPinnedColumns() ? getEditingColumn() : -1;
         unshifted = true;
-        try { super.paintComponent(graphics); } finally { unshifted = false; }
+        if (pinnedEditing >= 0) setEditingColumn(-1);
+        try { super.paintComponent(graphics); } finally { unshifted = false; if (pinnedEditing >= 0) setEditingColumn(pinnedEditing); }
         int pinned = getPinnedColumns();
         if (pinned == 0) { if (gridOverlay != null) gridOverlay.accept((Graphics2D) graphics); return; }
         int left = scrollOffset(), width = pinnedWidth();

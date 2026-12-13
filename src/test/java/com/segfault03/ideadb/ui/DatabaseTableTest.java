@@ -32,7 +32,12 @@ class DatabaseTableTest {
             editor[0] = table.getEditorComponent();
             editor[0].setBounds(table.getCellRect(0, 0, false));
         });
-        SwingUtilities.invokeAndWait(() -> assertEquals(100, editor[0].getX(), "an editor placed at the unscrolled cell moves back over the pinned cell"));
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(100, editor[0].getX(), "an editor placed at the unscrolled cell moves back over the pinned cell");
+            var table = (DatabaseTable) editor[0].getParent();
+            table.paint(new java.awt.image.BufferedImage(500, 28, java.awt.image.BufferedImage.TYPE_INT_RGB).createGraphics());
+            assertEquals(100, editor[0].getX(), "painting the editing cell leaves a pinned editor in place");
+        });
     }
     @Test void headerSelectionClearsBodySelectionAndItsFormerFocusCell() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
