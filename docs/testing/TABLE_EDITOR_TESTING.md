@@ -50,6 +50,12 @@ directory. 3.9's long-value step checks that a 26-digit sum stays fully visible 
 `LATTICE_UI_INJECT_COPY_KEY=true`: 3.9 #4, #5 and #11 then post the key into the IDE's event queue, which still
 exercises the keymap and Lattice's dispatcher but not the OS keystroke. Not covered there: 3.8 #8 (another keymap), font scale 2.0 and macOS Cmd+Click.
 
+Section 3.10 runs the same way with `-Plattice.ui.columnLayoutOnly=true` (on Windows: `LATTICE_UI_COLUMN_LAYOUT_ONLY=true`).
+It seeds a 19-column `CUSTOMERS`, drives steps 1–7, 10, 11, 8 (close and reopen) and 9 (rename to `CLIENTS`) with
+real key and mouse events, then starts the same IDE profile again to check the restored layout (8) and Reset Layout
+(12). Results go to `column-layout-results.txt` with a `columns-*.png` screenshot each. The pinned count is checked by
+hit-testing the scrolled grid. Not covered there: step 3's one-column refusal and font scale 2.0.
+
 ## 3. Manual checklist in a real IDE
 
 ### Setup

@@ -137,6 +137,7 @@ try {
     if ($env:LATTICE_UI_SQL_EDITOR_ONLY -eq 'true') { $gradleArguments += '-Plattice.ui.sqlEditorOnly=true' }
     if ($env:LATTICE_UI_SQL_SCRIPT_ONLY -eq 'true') { $gradleArguments += '-Plattice.ui.sqlScriptOnly=true' }
     if ($env:LATTICE_UI_GRID_NAVIGATION_ONLY -eq 'true') { $gradleArguments += '-Plattice.ui.gridNavigationOnly=true' }
+    if ($env:LATTICE_UI_COLUMN_LAYOUT_ONLY -eq 'true') { $gradleArguments += '-Plattice.ui.columnLayoutOnly=true' }
     if ($env:LATTICE_UI_SCALE) { $gradleArguments += "-Plattice.ui.scale=$env:LATTICE_UI_SCALE" }
     if ($Output) {
         $outputPath = [IO.Path]::GetFullPath($Output)

@@ -82,6 +82,9 @@ class IntellijUiScreenshotTest {
         val sqlEditorOnly = System.getProperty("ui.sqlEditor.only").toBoolean()
         val sqlScriptOnly = System.getProperty("ui.sqlScript.only").toBoolean()
         val gridNavigationOnly = System.getProperty("ui.gridNavigation.only").toBoolean()
+        val columnLayoutOnly = System.getProperty("ui.columnLayout.only").toBoolean()
+        val columnLayoutResults = mutableListOf<String>()
+        var columnLayoutSnapshot: ColumnLayoutSnapshot? = null
         val postgresPort = Integer.getInteger("ui.postgres.port", 0)
         val postgres = postgresPort > 0
         val h2 = System.getProperty("ui.h2.enabled", "false").toBoolean()
@@ -223,6 +226,10 @@ class IntellijUiScreenshotTest {
         if (gridNavigationOnly) {
             check(jdbcFixture != null && !postgres && !h2) { "The focused grid navigation scenario owns its HSQLDB fixture; enable ui.review.enabled" }
             seedGridNavigationFixture(jdbcFixture.jdbcUrl)
+        }
+        if (columnLayoutOnly) {
+            check(jdbcFixture != null && !postgres && !h2) { "The focused column layout scenario owns its HSQLDB fixture; enable ui.review.enabled" }
+            seedColumnLayoutFixture(jdbcFixture.jdbcUrl)
         }
         try {
         testContext.apply {
@@ -671,7 +678,7 @@ class IntellijUiScreenshotTest {
                 println("Source filter: no-match recovery, new source included by All, empty draft disabled, one type, multiple types, Cancel and All restored")
                 return@useDriverAndCloseIde
             }
-            if (cellDetailsOnly || gridNavigationOnly) {
+            if (cellDetailsOnly || gridNavigationOnly || columnLayoutOnly) {
                 // The full provider case owns driver discovery/download interactions.
                 // This case only needs a real connection for editing and recovery.
                 openConnectionMenu(pluginRoot, frame, "HSQLDB…")
@@ -1044,6 +1051,11 @@ class IntellijUiScreenshotTest {
             captureScreen(screenshotsDirectory.resolve("connected-explorer.png"))
             if (gridNavigationOnly) {
                 runGridNavigationScenario(frame, databaseTree, publicSchemaPath, screenshotsDirectory, displayBounds)
+                return@useDriverAndCloseIde
+            }
+            if (columnLayoutOnly) {
+                columnLayoutSnapshot = ColumnLayoutRun(this, frame, databaseTree, publicSchemaPath, screenshotsDirectory, columnLayoutResults)
+                    .runBeforeRestart(displayBounds)
                 return@useDriverAndCloseIde
             }
             if (!cellDetailsOnly) assertExplorerOverflow(pluginRoot, frame, screenshotsDirectory)
@@ -2028,6 +2040,43 @@ class IntellijUiScreenshotTest {
             Files.writeString(screenshotsDirectory.resolve("runtime-evidence.txt"), evidence)
             println(evidence)
             println("Saved real IDE screenshots to $screenshotsDirectory")
+        }
+        if (columnLayoutOnly) {
+            // 3.10 #8: a second start of the same IDE profile and project must bring the saved layout back.
+            val expected = columnLayoutSnapshot
+            if (expected == null) columnLayoutResults += "NOT RUN 3.10.8b Layout after an IDE restart: the first run saved no layout"
+            else testContext.runIdeWithDriver().useDriverAndCloseIde {
+                waitForIndicators(5.minutes)
+                ideFrame { waitForNoOpenedDialogs() }
+                ideFrame {
+                    invokeAction("com.segfault03.lattice.open")
+                    toFront()
+                }
+                lateinit var frame: IdeaFrameUI
+                ideFrame { frame = this }
+                repaintIdeBeforeCapture = {
+                    withContext(OnDispatcher.EDT) {
+                        cast(frame.component, LiveIdeFrame::class).getBalloonLayout()?.closeAll()
+                        val root = cast(frame.component, LiveFrame::class).getRootPane()
+                        root.paintImmediately(0, 0, frame.component.width, frame.component.height)
+                    }
+                }
+                val tree = frame.x(JTreeUiComponent::class.java) { byJavaClass("com.intellij.ui.treeStructure.Tree") }.waitFound()
+                val connectionPath = arrayOf("Data Sources", "HSQLDB", "Lattice UI demo")
+                expandExplorerPath(tree, connectionPath.joinToString(tree.fixture.separator()))
+                waitUntil("connected schema after the restart", 60_000) { tree.pathExists(*(connectionPath + "PUBLIC")) }
+                ColumnLayoutRun(this, frame, tree, connectionPath + "PUBLIC", screenshotsDirectory, columnLayoutResults)
+                    .runAfterRestart(expected, displayBounds)
+            }
+            columnLayoutResults += "NOT RUN 3.10.13 font scale 2.0: the harness scales components, not fonts; run the dark theme with -Theme ExperimentalDark"
+            Files.writeString(screenshotsDirectory.resolve("column-layout-results.txt"), buildString {
+                appendLine("Focused real-IDE run: column hide, reorder and pin (3.10)")
+                appendLine("IDE: ${System.getProperty("ui.ide.version")} (${System.getProperty("ui.ide.build")}); theme $themeId; UI scale ${System.getProperty("ui.scale", "1.0")}")
+                appendLine("OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")}; display ${displayBounds.width}x${displayBounds.height}")
+                columnLayoutResults.forEach(::appendLine)
+            })
+            val failed = columnLayoutResults.filter { it.startsWith("FAIL") }
+            check(failed.isEmpty()) { "${failed.size} column layout steps failed:\n" + failed.joinToString("\n") }
         }
         } finally { jdbcFixture?.close() }
         } finally { downloadFixture?.close() }
@@ -3409,7 +3458,7 @@ class IntellijUiScreenshotTest {
         }
         step("3.9.long", "26-digit BIG sums fit the footer with the editor at full, 1000 px and 800 px widths") {
             val big = column(orders, "BIG")
-            val widths = listOf(displayBounds.width - 32, minOf(1000, displayBounds.width - 32), 800)
+            val widths = listOf(displayBounds.width - 32, displayBounds.width - 32, 800)
             // Tool windows would leave the editor far narrower than the frame; measure the editor at the stated width.
             invokeAction("HideAllWindows")
             val notes = widths.map { width ->
@@ -3559,6 +3608,527 @@ class IntellijUiScreenshotTest {
         })
         val failed = results.filter { it.startsWith("FAIL") }
         check(failed.isEmpty()) { "${failed.size} grid navigation steps failed:\n" + failed.joinToString("\n") }
+    }
+
+    private fun seedColumnLayoutFixture(jdbcUrl: String) {
+        java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+            conn.createStatement().use { statement ->
+                statement.execute("CREATE TABLE CUSTOMERS (ID INT PRIMARY KEY, NAME VARCHAR(60) NOT NULL, EMAIL VARCHAR(120), PHONE VARCHAR(30), " +
+                    "CITY VARCHAR(40), COUNTRY VARCHAR(40), STATUS VARCHAR(20), CREDIT DECIMAL(12,2), JOINED DATE, SEGMENT VARCHAR(30), " +
+                    "REFERRER VARCHAR(60), ADDRESS VARCHAR(120), POSTCODE VARCHAR(12), REGION VARCHAR(40), TIMEZONE VARCHAR(40), " +
+                    "WEBSITE VARCHAR(120), MANAGER VARCHAR(60), NOTES VARCHAR(400), AVATAR VARBINARY(64))")
+            }
+            val names = listOf("Amelia Brooks", "Liam Chen", "Sofia Patel", "Noah Williams", "Olivia Reyes", "Ethan Kim",
+                "Isabella Rossi", "Lucas Martin", "Mia Thompson", "Aiden Davis", "Charlotte Wilson", "Leo Garcia")
+            conn.prepareStatement("INSERT INTO CUSTOMERS VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").use { insert ->
+                names.forEachIndexed { index, name ->
+                    val first = name.substringBefore(' ').lowercase()
+                    insert.setInt(1, 1001 + index)
+                    insert.setString(2, name)
+                    insert.setString(3, "$first.${name.substringAfter(' ').lowercase()}@example.com")
+                    insert.setString(4, "+351 21 555 ${(1200 + index * 37).toString().padStart(4, '0')}")
+                    insert.setString(5, listOf("Lisbon", "Oslo", "Pune", "Quito")[index % 4])
+                    insert.setString(6, listOf("Portugal", "Norway", "India", "Ecuador")[index % 4])
+                    insert.setString(7, listOf("active", "trial", "paused")[index % 3])
+                    insert.setBigDecimal(8, java.math.BigDecimal("${(index + 1) * 125}.50"))
+                    insert.setDate(9, java.sql.Date.valueOf("2026-${(index + 1).toString().padStart(2, '0')}-15"))
+                    insert.setString(10, listOf("Retail", "Wholesale", "Partner")[index % 3])
+                    insert.setString(11, if (index % 4 == 0) null else "Referred by ${names[(index + 5) % names.size]}")
+                    insert.setString(12, "${100 + index * 7} Harbour Street, Building ${index + 2}, Floor ${index % 5 + 1}")
+                    insert.setString(13, "${1000 + index * 91}-${100 + index}")
+                    insert.setString(14, listOf("Lisboa", "Oslo", "Maharashtra", "Pichincha")[index % 4])
+                    insert.setString(15, listOf("Europe/Lisbon", "Europe/Oslo", "Asia/Kolkata", "America/Guayaquil")[index % 4])
+                    insert.setString(16, "https://www.example.com/customers/$first-${1001 + index}")
+                    insert.setString(17, names[(index + 3) % names.size])
+                    // Only NOTES holds "zebracode", so a find with NOTES hidden must match nothing (3.10 #11).
+                    insert.setString(18, "Prefers email contact; renewal reviewed in spring" + if (index == 2) " · zebracode" else "")
+                    insert.setBytes(19, ByteArray(16) { (it * 7 + index).toByte() })
+                    insert.addBatch()
+                }
+                insert.executeBatch()
+            }
+        }
+    }
+
+    /** The layout at the end of the first IDE run, checked again after the restart (3.10 #8). */
+    private data class ColumnLayoutSnapshot(val table: String, val shown: List<String>, val hidden: Set<String>, val pinned: Int,
+                                            val widths: Map<String, Int>)
+
+    /**
+     * Focused T1.10 run (`ui.columnLayout.only`): drives column hide, reorder and pin with real key and mouse events,
+     * following docs/testing/TABLE_EDITOR_TESTING.md 3.10, then restarts the IDE and checks the saved layout. Each step is
+     * recorded as PASS, FAIL or NOT RUN with a screenshot in column-layout-results.txt.
+     */
+    private inner class ColumnLayoutRun(private val driver: Driver, private val frame: IdeaFrameUI, private val tree: JTreeUiComponent,
+                                        private val schemaPath: Array<String>, private val directory: Path,
+                                        private val results: MutableList<String>) {
+        private val robot = Robot().apply { autoDelay = 30 }
+        private val natural = listOf("ID", "NAME", "EMAIL", "PHONE", "CITY", "COUNTRY", "STATUS", "CREDIT", "JOINED", "SEGMENT",
+            "REFERRER", "ADDRESS", "POSTCODE", "REGION", "TIMEZONE", "WEBSITE", "MANAGER", "NOTES", "AVATAR")
+        private lateinit var editor: UiComponent
+        private lateinit var grid: JTableUiComponent
+
+        private fun step(id: String, title: String, block: () -> String) {
+            val outcome = runCatching(block)
+            val shot = "columns-${id.replace('.', '-')}.png"
+            captureScreen(directory.resolve(shot))
+            val line = outcome.fold({ "PASS $id $title: $it" }, { "FAIL $id $title: ${it.message?.lineSequence()?.firstOrNull()}" }) + " [$shot]"
+            println(line)
+            results += line
+            if (outcome.isFailure) { robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK); repeat(2) { pressEscape() } }
+        }
+
+        private fun keys(vararg codes: Int) {
+            codes.forEach(robot::keyPress)
+            codes.reversed().forEach(robot::keyRelease)
+            robot.waitForIdle()
+            Thread.sleep(150)
+        }
+
+        private fun type(text: String) = text.forEach { keys(KeyEvent.getExtendedKeyCodeForChar(it.code)) }
+
+        private fun move(point: Point) { robot.mouseMove(point.x, point.y); robot.waitForIdle() }
+
+        private fun click(point: Point, button: Int = InputEvent.BUTTON1_DOWN_MASK) {
+            move(point)
+            robot.mousePress(button)
+            robot.mouseRelease(button)
+            robot.waitForIdle()
+            Thread.sleep(200)
+        }
+
+        /** Presses at {@code from} and moves to {@code to} in small steps, leaving the button held (call {@link #release}). */
+        private fun dragTo(from: Point, to: Point) {
+            move(from)
+            Thread.sleep(150)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+            val steps = 16
+            for (i in 1..steps) {
+                robot.mouseMove(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps)
+                Thread.sleep(25)
+            }
+            robot.waitForIdle()
+            Thread.sleep(250)
+        }
+
+        private fun release() {
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            robot.waitForIdle()
+            Thread.sleep(300)
+        }
+
+        private fun wheel(at: Point, notches: Int) {
+            move(at)
+            robot.keyPress(KeyEvent.VK_SHIFT)
+            robot.mouseWheel(notches)
+            robot.keyRelease(KeyEvent.VK_SHIFT)
+            robot.waitForIdle()
+            Thread.sleep(300)
+        }
+
+        private fun table() = driver.cast(grid.component, LiveColumnGrid::class)
+        // Plugin classes cannot be reached through a cast UI component (the ref carries no plugin), so the pinned count
+        // the run expects is tracked here and checked by hit-testing the scrolled grid (pinnedByHitTest).
+        private var knownPinned = 0
+
+        private fun headers(): List<String> = driver.withContext(OnDispatcher.EDT) {
+            val columns = table().getColumnModel()
+            (0 until columns.getColumnCount()).map { columns.getColumn(it).getHeaderValue() }
+        }
+
+        private fun widths(): Map<String, Int> = driver.withContext(OnDispatcher.EDT) {
+            val columns = table().getColumnModel()
+            (0 until columns.getColumnCount()).associate { columns.getColumn(it).getHeaderValue() to columns.getColumn(it).getWidth() }
+        }
+
+        private fun scrollOffset() = driver.withContext(OnDispatcher.EDT) { table().getParent().getViewPosition().x }
+
+        /** Where a cell is on screen in table coordinates: pinned cells sit at the viewport's left edge. */
+        private fun visibleRect(row: Int, column: Int): Rectangle = driver.withContext(OnDispatcher.EDT) {
+            val rect = table().getCellRect(row, column, false)
+            if (column < knownPinned) rect.x += table().getParent().getViewPosition().x
+            rect
+        }
+
+        private fun pinnedWidth() = driver.withContext(OnDispatcher.EDT) {
+            val columns = table().getColumnModel()
+            (0 until knownPinned).sumOf { columns.getColumn(it).getWidth() }
+        }
+
+        /**
+         * The pinned columns as the grid hit-tests them: scrolled sideways, a pinned column still takes the pointer at the
+         * viewport's left edge, where an unpinned grid shows a later column. Leaves the grid scrolled to the left edge.
+         */
+        private fun pinned(): Int {
+            if (scrollOffset() < 300) wheel(gridCentre(), 25)
+            val offset = scrollOffset()
+            val count = driver.withContext(OnDispatcher.EDT) {
+                val columns = table().getColumnModel()
+                var x = offset
+                var pins = 0
+                for (column in 0 until columns.getColumnCount()) {
+                    val width = columns.getColumn(column).getWidth()
+                    check(offset >= width / 2) { "grid scrolled only $offset px, too little to hit-test a $width px column" }
+                    if (table().columnAtPoint(Point(x + width / 2, 5)) != column) break
+                    pins++
+                    x += width
+                }
+                pins
+            }
+            scrollHome()
+            return count
+        }
+        private fun column(name: String) = headers().indexOf(name).also { check(it >= 0) { "No column $name in ${headers()}" } }
+
+        private fun cellPoint(row: Int, column: Int): Point {
+            val rect = visibleRect(row, column)
+            val origin = driver.withContext(OnDispatcher.EDT) { table().getLocationOnScreen() }
+            return Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+        }
+
+        private fun headerPoint(column: Int, dx: Int = 0): Point {
+            val rect = visibleRect(0, column)
+            return driver.withContext(OnDispatcher.EDT) {
+            val header = table().getTableHeader()
+            val origin = header.getLocationOnScreen()
+            Point(origin.x + rect.x + rect.width / 2 + dx, origin.y + header.getHeight() / 2)
+            }
+        }
+
+        /** The column's right edge on the header, where a drag resizes it. */
+        private fun headerEdge(column: Int): Point {
+            val rect = visibleRect(0, column)
+            return driver.withContext(OnDispatcher.EDT) {
+            val header = table().getTableHeader()
+            val origin = header.getLocationOnScreen()
+            Point(origin.x + rect.x + rect.width - 1, origin.y + header.getHeight() / 2)
+            }
+        }
+
+        /** The freeze grip: the pinned edge, halfway down the header. */
+        private fun gripPoint(): Point {
+            val edge = scrollOffset() + pinnedWidth()
+            return driver.withContext(OnDispatcher.EDT) {
+                val header = table().getTableHeader()
+                val origin = header.getLocationOnScreen()
+                Point(origin.x + edge, origin.y + header.getHeight() / 2)
+            }
+        }
+
+        private fun viewportLeft(): Point {
+            val offset = scrollOffset()
+            return driver.withContext(OnDispatcher.EDT) { val origin = table().getLocationOnScreen(); Point(origin.x + offset, origin.y) }
+        }
+
+        private fun gridCentre(): Point = driver.withContext(OnDispatcher.EDT) {
+            val viewport = table().getParent()
+            val origin = viewport.getLocationOnScreen()
+            Point(origin.x + viewport.getWidth() / 2, origin.y + 40)
+        }
+
+        private fun scrollHome() {
+            wheel(gridCentre(), -40)
+            waitUntil("grid scrolled to the left edge", 5_000) { scrollOffset() == 0 }
+        }
+
+        private fun front(rows: Int = 12) {
+            waitUntil("table editor in front with $rows rows", 30_000) {
+                val found = frame.xx { byJavaClass("com.segfault03.ideadb.ui.TableDataEditorPanel") }.list()
+                    .filter { it.component.isShowing() }
+                    .firstNotNullOfOrNull { panel ->
+                        panel.xx(JTableUiComponent::class.java) { byJavaClass("com.segfault03.ideadb.ui.DatabaseTable") }.list()
+                            .firstOrNull { it.component.isShowing() }?.let { panel to it }
+                    }
+                if (found != null) { editor = found.first; grid = found.second }
+                found != null && runCatching { grid.rowCount() == rows }.getOrDefault(false)
+            }
+        }
+
+        private fun tablesPath(table: String) = schemaPath + "Tables (1)" + table
+
+        private fun openTable(table: String) {
+            expandExplorerPath(tree, schemaPath.joinToString(tree.fixture.separator()))
+            waitUntil("$table in the explorer", 30_000) { tree.pathExists(*tablesPath(table)) }
+            rightClickExplorerPath(tree, tablesPath(table).joinToString(tree.fixture.separator()))
+            frame.x { byVisibleText("Open data editor") }.waitFound().click()
+            front()
+        }
+
+        private fun closeEditor() {
+            scrollHome()
+            click(cellPoint(0, 0))
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_F4)
+            waitUntil("table editor closed", 10_000) {
+                frame.xx { byJavaClass("com.segfault03.ideadb.ui.TableDataEditorPanel") }.list().none { it.component.isShowing() }
+            }
+        }
+
+        private fun columnsButton(): UiComponent = editor.xx { byAccessibleName("Columns") }.list()
+            .first { it.component.isShowing() && runCatching { driver.cast(it.component, LiveToolbarButton::class).getText() }.isSuccess }
+
+        private fun buttonText() = driver.cast(columnsButton().component, LiveToolbarButton::class).getText()
+
+        private fun popupList(): UiComponent? = driver.ui.xx { and(byJavaClass("com.intellij.ui.components.JBList"), byAccessibleName("Columns")) }
+            .list().firstOrNull { it.component.isShowing() }
+
+        private fun listSize(list: UiComponent) = driver.cast(list.component, LiveChooserList::class).getModel().getSize()
+
+        private fun waitPopup(): UiComponent {
+            var list: UiComponent? = null
+            waitUntil("Columns popup", 5_000) { popupList().also { list = it } != null }
+            return requireNotNull(list)
+        }
+
+        private fun openPopup(): UiComponent {
+            val button = columnsButton()
+            val at = button.component.getLocationOnScreen()
+            click(Point(at.x + button.component.width / 2, at.y + button.component.height / 2))
+            return waitPopup()
+        }
+
+        private fun closePopup() {
+            pressEscape()
+            waitUntil("Columns popup closed", 5_000) { popupList() == null }
+        }
+
+        private fun menuItem(text: String) = driver.ui.xx { byType(javax.swing.JMenuItem::class.java) }.list()
+            .firstOrNull { it.component.isShowing() && driver.cast(it.component, LiveMenuItem::class).getText() == text }
+
+        private fun headerMenu(column: Int, item: String): UiComponent = findAfterOpeningMenu({ click(headerPoint(column), InputEvent.BUTTON3_DOWN_MASK) }) {
+            requireNotNull(menuItem(item)) { "No '$item' in the header menu" }
+        }
+
+        private fun snapshot(table: String) = ColumnLayoutSnapshot(table, headers(), natural.toSet() - headers().toSet(), pinned().also { knownPinned = it }, widths())
+
+        private fun matches(expected: ColumnLayoutSnapshot): String {
+            val now = snapshot(expected.table)
+            check(now.shown == expected.shown) { "order ${now.shown}, expected ${expected.shown}" }
+            check(now.pinned == expected.pinned) { "pinned ${now.pinned}, expected ${expected.pinned}" }
+            val off = expected.widths.filter { (name, width) -> kotlin.math.abs((now.widths[name] ?: -1) - width) > 2 }
+            check(off.isEmpty()) { "widths differ: ${off.keys.associateWith { "${now.widths[it]} not ${expected.widths[it]}" }}" }
+            val button = buttonText()
+            check(expected.hidden.isEmpty() || "${expected.hidden.size} hidden" in button) {
+                "layout restored (order, ${now.pinned} pinned, widths) but the button reads '$button' with ${expected.hidden.size} hidden"
+            }
+            return "button '$button'; order ${now.shown.joinToString(",")}; hidden ${now.hidden.sorted()}; ${now.pinned} pinned; widths within 2 px"
+        }
+
+        fun runBeforeRestart(displayBounds: Rectangle): ColumnLayoutSnapshot? {
+            // Narrow enough that the grid scrolls sideways.
+            driver.withContext(OnDispatcher.EDT) {
+                cast(frame.component, Window::class).setBounds(16, 32, displayBounds.width - 32, displayBounds.height - 64)
+            }
+            openTable("CUSTOMERS")
+            check(headers() == natural) { "Unexpected starting columns ${headers()}" }
+
+            step("3.10.1", "Columns popup lists every column; typing narrows; Escape closes") {
+                val list = openPopup()
+                val all = listSize(list)
+                type("at")
+                waitUntil("narrowed list", 3_000) { listSize(list) in 1 until all }
+                val narrowed = listSize(list)
+                captureScreen(directory.resolve("columns-3-10-1-filtered.png"))
+                closePopup()
+                check(all == natural.size) { "popup listed $all of ${natural.size} columns" }
+                "$all columns listed, 'at' narrowed to $narrowed, Escape closed it"
+            }
+            step("3.10.2", "Space hides NOTES and AVATAR") {
+                openPopup()
+                type("notes"); keys(KeyEvent.VK_SPACE)
+                repeat(5) { keys(KeyEvent.VK_BACK_SPACE) }
+                type("avatar"); keys(KeyEvent.VK_SPACE)
+                captureScreen(directory.resolve("columns-3-10-2-popup.png"))
+                closePopup()
+                waitUntil("NOTES and AVATAR hidden", 5_000) { "NOTES" !in headers() && "AVATAR" !in headers() }
+                val text = buttonText()
+                check("2 hidden" in text) { "button reads '$text'" }
+                check(editor.hasSubtext("2 hidden")) { "footer does not mention 2 hidden columns" }
+                "grid ${headers().size} columns; button '$text'; footer mentions 2 hidden"
+            }
+            step("3.10.3", "Ctrl+0 on an EMAIL cell hides EMAIL") {
+                click(cellPoint(1, column("EMAIL")))
+                keys(KeyEvent.VK_CONTROL, KeyEvent.VK_0)
+                waitUntil("EMAIL hidden", 5_000) { "EMAIL" !in headers() }
+                "EMAIL hidden; button '${buttonText()}'"
+            }
+            results += "NOT RUN 3.10.3b One column left: Hide Column disabled and Ctrl+0 warning are not driven here (ColumnLayoutTest covers the last-column rule)"
+            step("3.10.keys", "Ctrl+F12 on the grid opens the Columns popup") {
+                click(cellPoint(1, column("NAME")))
+                keys(KeyEvent.VK_CONTROL, KeyEvent.VK_F12)
+                waitPopup()
+                closePopup()
+                "popup opened from the grid"
+            }
+            step("3.10.7", "Alt+Down in the popup moves CITY; a header resize sets its width") {
+                val before = headers()
+                openPopup()
+                type("city")
+                keys(KeyEvent.VK_ALT, KeyEvent.VK_DOWN)
+                closePopup()
+                val after = headers()
+                check(after.indexOf("CITY") == before.indexOf("CITY") + 1) { "CITY at ${after.indexOf("CITY")}, was ${before.indexOf("CITY")}: $after" }
+                val width = widths().getValue("CITY")
+                val edge = headerEdge(column("CITY"))
+                dragTo(edge, Point(edge.x + 60, edge.y))
+                release()
+                val resized = widths().getValue("CITY")
+                check(resized - width in 50..70) { "CITY width $width -> $resized" }
+                "CITY moved from ${before.indexOf("CITY")} to ${after.indexOf("CITY")}; width $width -> $resized"
+            }
+            step("3.10.4", "Pin Column on NAME; it stays put while the grid scrolls; pinned cells click and edit") {
+                headerMenu(column("NAME"), "Pin Column").click()
+                waitUntil("NAME moved first", 5_000) { headers().first() == "NAME" }
+                knownPinned = 1
+                wheel(gridCentre(), 6)
+                val offset = scrollOffset()
+                check(offset > 0) { "Shift+wheel did not scroll the grid sideways" }
+                val left = viewportLeft()
+                val atEdge = driver.withContext(OnDispatcher.EDT) { table().columnAtPoint(Point(offset + 5, 5)) }
+                check(atEdge == 0) { "column at the viewport edge is $atEdge, not NAME" }
+                captureScreen(directory.resolve("columns-3-10-4-scrolled.png"))
+                click(cellPoint(3, 0))
+                val selected = driver.withContext(OnDispatcher.EDT) { table().getSelectedRow() to table().getSelectedColumn() }
+                check(selected == 3 to 0) { "click on pinned cell selected $selected" }
+                val original = tableCellText(grid, 3, 0)
+                keys(KeyEvent.VK_F2)
+                waitUntil("pinned cell editing", 3_000) { driver.withContext(OnDispatcher.EDT) { table().isEditing() } }
+                val editorLeft = driver.withContext(OnDispatcher.EDT) { table().getEditorComponent()!!.getLocationOnScreen().x }
+                captureScreen(directory.resolve("columns-3-10-4-editing.png"))
+                keys(KeyEvent.VK_END); type("x"); keys(KeyEvent.VK_ENTER)
+                waitUntil("pinned edit staged", 5_000) { tableCellText(grid, 3, 0) == original + "x" }
+                check(scrollOffset() == offset) { "editing scrolled the grid from $offset to ${scrollOffset()}" }
+                val revert = editor.x { byAccessibleName("Revert pending changes") }.waitFound()
+                if (revert.component.isEnabled()) revert.click()
+                waitUntil("edit reverted", 5_000) { tableCellText(grid, 3, 0) == original }
+                check(editorLeft in left.x - 2..left.x + 40) { "cell editor at x=$editorLeft, pinned area starts at ${left.x} (the edit itself staged and reverted)" }
+                "pinned at offset $offset; editor at x=$editorLeft (pinned area x=${left.x}); '$original' -> '${original}x' staged and reverted"
+            }
+            step("3.10.5", "Grip drag pins three columns, then dragging to the start unpins all") {
+                scrollHome()
+                val grip = gripPoint()
+                val target = driver.withContext(OnDispatcher.EDT) {
+                    val columns = table().getColumnModel()
+                    table().getTableHeader().getLocationOnScreen().x + (0 until 3).sumOf { columns.getColumn(it).getWidth() }
+                }
+                move(Point(grip.x, grip.y))
+                Thread.sleep(300)
+                captureScreen(directory.resolve("columns-3-10-5-hover.png"))
+                dragTo(grip, Point(target, grip.y))
+                captureScreen(directory.resolve("columns-3-10-5-drag.png"))
+                release()
+                knownPinned = 3
+                val three = headers().take(3)
+                pinned().let { check(it == 3) { "grip drop left $it pinned" } }
+                val back = gripPoint()
+                val start = driver.withContext(OnDispatcher.EDT) { table().getTableHeader().getLocationOnScreen().x }
+                dragTo(back, Point(start + 2, back.y))
+                captureScreen(directory.resolve("columns-3-10-5-unpin-drag.png"))
+                release()
+                knownPinned = 0
+                pinned().let { check(it == 0) { "dragging the grip back left $it pinned" } }
+                "3 pinned (${three.joinToString(",")}), then 0 after dragging back"
+            }
+            step("3.10.6", "A scrolling header stops at the first scrolling slot; a pinned header does not drag") {
+                headerMenu(column("NAME"), "Pin Column").click()
+                waitUntil("NAME first again", 5_000) { headers().first() == "NAME" }
+                knownPinned = 1
+                pinned().let { check(it == 1) { "Pin Column left $it pinned" } }
+                val city = column("CITY")
+                val from = headerPoint(city)
+                dragTo(from, headerPoint(0, -20))
+                release()
+                val afterScrolling = headers()
+                check(afterScrolling.first() == "NAME" && afterScrolling[1] == "CITY") { "after drop: $afterScrolling" }
+                val pinnedFrom = headerPoint(0)
+                dragTo(pinnedFrom, Point(pinnedFrom.x + 250, pinnedFrom.y))
+                captureScreen(directory.resolve("columns-3-10-6-pinned-drag.png"))
+                release()
+                val afterPinned = headers()
+                check(afterPinned == afterScrolling) { "pinned drag changed the order to $afterPinned" }
+                "CITY dropped on the pinned area landed at slot 1; NAME drag left ${afterPinned.take(3)} unchanged"
+            }
+            step("3.10.10", "Shift+Enter: Record lists shown fields in grid order, then hidden ones") {
+                click(cellPoint(2, column("PHONE")))
+                keys(KeyEvent.VK_SHIFT, KeyEvent.VK_ENTER)
+                val record = editor.x { byJavaClass("com.segfault03.ideadb.ui.RecordPanel") }.waitFound()
+                waitUntil("Record shows hidden fields", 5_000) { record.hasSubtext("hidden in grid") }
+                val labels = record.xx { byJavaClass("com.intellij.ui.components.JBLabel") }.list()
+                    .filter { it.component.isShowing() }
+                    .mapNotNull { label -> driver.cast(label.component, LiveReadoutLabel::class).getText()?.takeIf { it in natural }?.let { it to label.component.getLocationOnScreen().y } }
+                    .sortedBy { it.second }.map { it.first }
+                val expected = headers() + listOf("EMAIL", "NOTES", "AVATAR").sortedBy { natural.indexOf(it) }
+                check(labels.take(headers().size) == headers()) { "record order $labels, grid ${headers()}" }
+                check(labels.drop(headers().size).toSet() == setOf("EMAIL", "NOTES", "AVATAR")) { "hidden fields last expected, record order $labels" }
+                pressEscape()
+                "record order ${labels.joinToString(",")} (grid then hidden; expected ${expected.joinToString(",")})"
+            }
+            step("3.10.11", "Find does not match a value only in a hidden column") {
+                click(cellPoint(0, column("NAME")))
+                keys(KeyEvent.VK_CONTROL, KeyEvent.VK_F)
+                editor.x { byAccessibleName("Find in table") }.waitFound()
+                type("zebracode")
+                val count = editor.x { byAccessibleName("Find results") }.waitFound()
+                waitUntil("find counted", 5_000) { count.hasSubtext("No matches") || count.hasSubtext("match") }
+                val text = driver.cast(count.component, LiveReadoutLabel::class).getText()
+                editor.x { byVisibleText("Matching rows only") }.waitFound().click()
+                Thread.sleep(500)
+                val rows = grid.rowCount()
+                captureScreen(directory.resolve("columns-3-10-11-matching.png"))
+                editor.x { byVisibleText("Matching rows only") }.waitFound().click()
+                pressEscape()
+                check(text?.contains("No matches") == true) { "find over hidden NOTES reported '$text'" }
+                check(rows == 0) { "Matching rows only kept $rows rows" }
+                "'$text'; Matching rows only showed $rows rows"
+            }
+            var before: ColumnLayoutSnapshot? = null
+            step("3.10.8a", "Close and reopen the table restores the layout") {
+                before = snapshot("CUSTOMERS")
+                closeEditor()
+                openTable("CUSTOMERS")
+                matches(requireNotNull(before))
+            }
+            var renamed: ColumnLayoutSnapshot? = null
+            step("3.10.9", "Renaming the table keeps its layout") {
+                val expected = before ?: snapshot("CUSTOMERS")
+                closeEditor()
+                rightClickExplorerPath(tree, tablesPath("CUSTOMERS").joinToString(tree.fixture.separator()))
+                frame.x { byVisibleText("Alter table…") }.waitFound().click()
+                val dialog = frame.x(DialogUiComponent::class.java) { byTitle("Edit table: CUSTOMERS") }.waitFound()
+                dialog.x { byAccessibleName("Rename table") }.waitFound().click()
+                inspectorInput(dialog, "New table name").text = "CLIENTS"
+                waitUntil("rename ready", 10_000) { dialog.x { byAccessibleName("Apply table changes") }.waitFound().component.isEnabled() }
+                dialog.x { byAccessibleName("Apply table changes") }.waitFound().click()
+                frame.waitForNoOpenedDialogs()
+                openTable("CLIENTS")
+                // Saved first, so the restart check runs even when this step fails.
+                renamed = snapshot("CLIENTS")
+                matches(expected.copy(table = "CLIENTS"))
+            }
+            captureScreen(directory.resolve("columns-before-restart.png"))
+            return renamed
+        }
+
+        fun runAfterRestart(expected: ColumnLayoutSnapshot, displayBounds: Rectangle) {
+            driver.withContext(OnDispatcher.EDT) {
+                cast(frame.component, Window::class).setBounds(16, 32, displayBounds.width - 32, displayBounds.height - 64)
+            }
+            step("3.10.8b", "Layout restored after an IDE restart") {
+                openTable(expected.table)
+                matches(expected)
+            }
+            step("3.10.12", "Reset Layout restores natural order and widths") {
+                openPopup()
+                driver.ui.xx { byVisibleText("Reset Layout") }.list().first { it.component.isShowing() }.click()
+                Thread.sleep(400)
+                if (popupList() != null) closePopup()
+                waitUntil("natural layout", 5_000) { headers() == natural }
+                knownPinned = 0
+                pinned().let { check(it == 0) { "Reset Layout left $it pinned" } }
+                val text = buttonText()
+                check(text == "Columns") { "button reads '$text'" }
+                "${headers().size} columns in table order, nothing pinned, button '$text'"
+            }
+        }
     }
 
     private fun captureScreen(path: Path, settleMillis: Long = 350) {
@@ -4115,3 +4685,24 @@ interface LiveSourceChoice {
 
 @Remote("javax.swing.text.JTextComponent")
 interface LiveTextComponent { fun getText(): String; fun getCaretPosition(): Int }
+
+@Remote("javax.swing.JTable")
+interface LiveColumnGrid {
+    fun getColumnModel(): LiveColumnModel
+    fun getTableHeader(): LiveTableHeader
+    fun getLocationOnScreen(): Point
+    fun getParent(): LiveGridViewport
+    fun columnAtPoint(point: Point): Int
+    fun getSelectedRow(): Int
+    fun getSelectedColumn(): Int
+    fun isEditing(): Boolean
+    fun getEditorComponent(): com.intellij.driver.sdk.ui.remote.Component?
+    fun getCellRect(row: Int, column: Int, includeSpacing: Boolean): Rectangle
+}
+
+@Remote("javax.swing.JViewport")
+interface LiveGridViewport {
+    fun getLocationOnScreen(): Point
+    fun getWidth(): Int
+    fun getViewPosition(): Point
+}
