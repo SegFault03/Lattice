@@ -3992,7 +3992,13 @@ class IntellijUiScreenshotTest {
                 val original = tableCellText(grid, 3, 0)
                 keys(KeyEvent.VK_F2)
                 waitUntil("pinned cell editing", 3_000) { driver.withContext(OnDispatcher.EDT) { table().isEditing() } }
-                val editorLeft = driver.withContext(OnDispatcher.EDT) { table().getEditorComponent()!!.getLocationOnScreen().x }
+                // The editor must cover the whole pinned cell and show the value from its start (no scrolled-off text).
+                Thread.sleep(400)
+                val (editorLeft, editorWidth, textScroll) = driver.withContext(OnDispatcher.EDT) {
+                    val field = cast(table().getEditorComponent()!!, LiveEditorField::class)
+                    Triple(field.getLocationOnScreen().x, field.getWidth(), field.getScrollOffset())
+                }
+                val cellWidth = driver.withContext(OnDispatcher.EDT) { table().getColumnModel().getColumn(0).getWidth() }
                 captureScreen(directory.resolve("columns-3-10-4-editing.png"))
                 keys(KeyEvent.VK_END); type("x"); keys(KeyEvent.VK_ENTER)
                 waitUntil("pinned edit staged", 5_000) { tableCellText(grid, 3, 0) == original + "x" }
@@ -4001,7 +4007,9 @@ class IntellijUiScreenshotTest {
                 if (revert.component.isEnabled()) revert.click()
                 waitUntil("edit reverted", 5_000) { tableCellText(grid, 3, 0) == original }
                 check(editorLeft in left.x - 2..left.x + 40) { "cell editor at x=$editorLeft, pinned area starts at ${left.x} (the edit itself staged and reverted)" }
-                "pinned at offset $offset; editor at x=$editorLeft (pinned area x=${left.x}); '$original' -> '${original}x' staged and reverted"
+                check(kotlin.math.abs(editorWidth - cellWidth) <= 2) { "cell editor $editorWidth px wide, pinned cell $cellWidth px (offset $offset)" }
+                check(textScroll == 0) { "cell editor text scrolled by $textScroll px: the value's start is hidden" }
+                "pinned at offset $offset; editor at x=$editorLeft (pinned area x=${left.x}), $editorWidth px wide (cell $cellWidth px), text scroll $textScroll; '$original' -> '${original}x' staged and reverted"
             }
             step("3.10.5", "Grip drag pins three columns, then dragging to the start unpins all") {
                 scrollHome()
@@ -4705,4 +4713,11 @@ interface LiveGridViewport {
     fun getLocationOnScreen(): Point
     fun getWidth(): Int
     fun getViewPosition(): Point
+}
+
+@Remote("javax.swing.JTextField")
+interface LiveEditorField {
+    fun getLocationOnScreen(): Point
+    fun getWidth(): Int
+    fun getScrollOffset(): Int
 }
