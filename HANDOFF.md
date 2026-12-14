@@ -66,7 +66,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 - NOT RUN: #3's one-column refusal, #13 font scale 2.0.
 
 ## Next
-- T1.10: three real-IDE defects fixed (section above); rerun `ui.columnLayout.only` in light and dark on the owner's PC.
+- T1.10: three real-IDE defects fixed (section above); rerun on `c772cd7` plus the stricter 3.10.4 check (`24e54ea`) passed every driven step in light and dark, no ERROR lines (2026-12-14). Not driven: #3's one-column refusal, #13 font 2.0. Awaiting owner acceptance.
 - Owner review of T1.10 (built 2026-12-13): on acceptance delete `design/table-columns/`, republish the concept artifact with a "Chosen" banner, move the T1.10 entry to Done. Then T1.11 value editors, T1.12 platform actions (R1).
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
