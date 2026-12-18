@@ -73,7 +73,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private JBLabel statusLabel;
     // Banner subjects: a later success of the same operation clears its banner.
     private static final String BANNER_LOAD = "load", BANNER_COMMIT = "commit", BANNER_DELETE = "delete",
-            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export", BANNER_CLIPBOARD = "clipboard", BANNER_NAVIGATE = "navigate";
+            BANNER_TRUNCATE = "truncate", BANNER_DDL = "ddl", BANNER_EXPORT = "export", BANNER_CLIPBOARD = "clipboard", BANNER_NAVIGATE = "navigate", BANNER_VALUE_FILE = "valueFile";
     private ErrorBanner banner;
     // A finished write the reload that follows it would otherwise overwrite in the footer.
     private String successNote;
@@ -531,6 +531,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             }
             @Override public void close() { setInspectorVisible(false); }
             @Override public void draftChanged() { updatePendingChangesState(cellDetails.hasDraftChange()); }
+            @Override public void saveToFile(CellDetailsPanel.Cell cell) { saveValueToFile(cell); }
+            @Override public void loadFromFile(CellDetailsPanel.Cell cell) { loadValueFromFile(cell); }
         });
         recordPanel = new RecordPanel(dataTable, tableModel, (row, column) -> {
             int viewRow = dataTable.convertRowIndexToView(row), viewColumn = dataTable.convertColumnIndexToView(column);
@@ -1935,6 +1937,83 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                         banner.error(BANNER_EXPORT, "Export failed", error.getMessage(), Map.of("Retry", () -> exportData(format, scope))); } });
             }
         });
+    }
+
+    /** Values loaded from a file stay within what the grid shows in full, so the staged value is never a preview. */
+    private static final long MAX_LOADED_FILE_BYTES = 2L * 1024 * 1024;
+
+    /** Saves the inspected value to a file; a truncated preview is read again in full from the saved row. */
+    private void saveValueToFile(CellDetailsPanel.Cell cell) {
+        if (disposed || cell == null || cell.value() == null || cell.value() == RowDefaults.Value.USE_DEFAULT) return;
+        Object value = cell.value();
+        boolean truncated = value instanceof TruncatedValue;
+        List<String> keys = tableMetadata.getPrimaryKeyColumnNames();
+        if (truncated && (keys.isEmpty() || cell.newRow())) {
+            banner.warning(BANNER_VALUE_FILE, "Only the preview of this value is loaded", "Reading the whole value needs the row's primary key.", Map.of());
+            return;
+        }
+        String extension = valueFileExtension(value);
+        String column = cell.column() == null ? "value" : cell.column().getName();
+        FileSaverDescriptor descriptor = new FileSaverDescriptor("Save Value to File", "Save " + column + " as ." + extension, extension);
+        VirtualFileWrapper target = FileChooserFactory.getInstance().createSaveFileDialog(descriptor, project)
+                .save((com.intellij.openapi.vfs.VirtualFile) null, tableMetadata.getName() + "-" + column + "." + extension);
+        if (target == null) return;
+        java.nio.file.Path file = target.getFile().toPath();
+        Map<String, Object> rowKeys = truncated ? tableModel.grid().originalKeys(cell.modelRow(), keys) : Map.of();
+        DatabaseUi.status(statusLabel, "Saving " + column + " to " + file.getFileName() + "…", DatabaseUi.Tone.BUSY);
+        tasks.submit(() -> {
+            try {
+                long written;
+                if (truncated) {
+                    try (var read = tasks.openRead(config)) {
+                        written = DataService.getInstance().writeValue(read.connection(), config, databaseName, tableMetadata.getName(), column, rowKeys, file);
+                    }
+                } else {
+                    byte[] bytes = value instanceof byte[] binary ? binary : CellValuePresentation.raw(value).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    java.nio.file.Files.write(file, bytes);
+                    written = bytes.length;
+                }
+                long size = written;
+                SwingUtilities.invokeLater(() -> { if (!disposed) { banner.clear(BANNER_VALUE_FILE);
+                        DatabaseUi.status(statusLabel, "Saved " + column + " to " + file.getFileName() + " · " + CellValuePresentation.size(size), DatabaseUi.Tone.SUCCESS); } });
+            } catch (Exception error) {
+                SwingUtilities.invokeLater(() -> { if (!disposed) { statusReady();
+                        banner.error(BANNER_VALUE_FILE, "Could not save " + column, error.getMessage(), Map.of("Retry", () -> saveValueToFile(cell))); } });
+            }
+        });
+    }
+
+    private static String valueFileExtension(Object value) {
+        byte[] bytes = value instanceof byte[] binary ? binary : value instanceof TruncatedValue cut && cut.preview() instanceof byte[] preview ? preview : null;
+        if (bytes == null) return CellValuePresentation.isStructured(value) ? "json" : "txt";
+        String format = CellValuePresentation.binaryFormat(bytes);
+        return format == null ? "bin" : switch (format) {
+            case "JPEG" -> "jpg";
+            case "gzip" -> "gz";
+            default -> format.toLowerCase(java.util.Locale.ROOT);
+        };
+    }
+
+    /** Stages a file's bytes as the inspected binary value, like any edit (undo, Revert and Commit apply). */
+    private void loadValueFromFile(CellDetailsPanel.Cell cell) {
+        if (!validInspectedCell(cell)) return;
+        com.intellij.openapi.vfs.VirtualFile chosen = com.intellij.openapi.fileChooser.FileChooser.chooseFile(
+                com.intellij.openapi.fileChooser.FileChooserDescriptorFactory.createSingleFileDescriptor().withTitle("Load Value from File"), project, null);
+        if (chosen == null) return;
+        String column = cell.column() == null ? "value" : cell.column().getName();
+        if (chosen.getLength() > MAX_LOADED_FILE_BYTES) {
+            banner.warning(BANNER_VALUE_FILE, chosen.getName() + " is " + CellValuePresentation.size(chosen.getLength()),
+                    "Values up to 2 MB can be loaded from a file.", Map.of());
+            return;
+        }
+        try {
+            byte[] bytes = chosen.contentsToByteArray();
+            banner.clear(BANNER_VALUE_FILE);
+            changeInspectedCell(cell, bytes);
+            DatabaseUi.status(statusLabel, "Staged " + chosen.getName() + " in " + column + " · " + CellValuePresentation.size(bytes.length) + " · Commit saves it", DatabaseUi.Tone.NORMAL);
+        } catch (java.io.IOException error) {
+            banner.error(BANNER_VALUE_FILE, "Could not read " + chosen.getName(), error.getMessage(), Map.of());
+        }
     }
 
     public static String validateCellValue(ColumnMetadata column,Object value) { return CellValueConverter.validate(DatabaseType.MYSQL,column,value); }

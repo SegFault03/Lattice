@@ -560,7 +560,7 @@ public final class UiPreview {
             throw new AssertionError("Column details were clipped: rows=" + metadata.getComponentCount()
                     + ", title=" + title.getWidth() + "/" + title.getPreferredSize().width);
         invoke(editor, "openCellDetails", new Class<?>[]{int.class, int.class}, 1, 1);
-        JTextArea value = (JTextArea) field(details, "valueArea");
+        javax.swing.text.JTextComponent value = (javax.swing.text.JTextComponent) field(details, "valueArea");
         value.dispatchEvent(new java.awt.event.MouseEvent(value, java.awt.event.MouseEvent.MOUSE_CLICKED,
                 System.currentTimeMillis(), 0, 8, 8, 2, false));
         if (!(Boolean) invokeResult(details, "isEditing"))
@@ -713,7 +713,7 @@ public final class UiPreview {
         if (((JButton)field(panel, "useDefault")).isVisible())
             throw new AssertionError("Set default must stay hidden until the cell has an edit");
         invoke(panel, "beginEdit", new Class<?>[0]);
-        ((JTextArea)field(panel, "valueArea")).setText("{\"edited\":true}");
+        ((javax.swing.text.JTextComponent)field(panel, "valueArea")).setText("{\"edited\":true}");
         if (!((JButton)field(panel, "useDefault")).isVisible() || !((JButton)field(panel, "useDefault")).isEnabled())
             throw new AssertionError("An edited new-row cell with a database default must expose Set default");
         render(panel, theme + "-inspector-default-available", 388, 730);
@@ -730,7 +730,7 @@ public final class UiPreview {
         invoke(panel, "dismissCopiedHint", new Class<?>[0]);
         invoke(panel, "beginEdit", new Class<?>[0]);
         renderDesktopText(panel, theme + "-inspector-desktop-text-disabled-125");
-        ((JTextArea)field(panel, "valueArea")).setText("{\"quantity\":2}");
+        ((javax.swing.text.JTextComponent)field(panel, "valueArea")).setText("{\"quantity\":2}");
         renderDesktopText(panel, theme + "-inspector-desktop-text-enabled-125");
     }
 
@@ -785,13 +785,13 @@ public final class UiPreview {
         render(editor, theme + "-cell-json-editing-unchanged-1100", 1100, 700);
         if (!viewingBounds.equals(SwingUtilities.convertRectangle(valueViewport.getParent(), valueViewport.getBounds(), details)))
             throw new AssertionError("Editing must keep the formatted value viewport's geometry");
-        ((JTextArea)field(details, "valueArea")).append(" ");
+        { javax.swing.text.JTextComponent area = (javax.swing.text.JTextComponent)field(details, "valueArea"); area.setText(area.getText() + " "); }
         if (!(Boolean)invokeResult(details, "hasDraftChange") || !((JButton)field(details, "apply")).isEnabled())
             throw new AssertionError("Changing the JSON draft must enable Stage change");
         render(editor, theme + "-cell-json-editing-changed-1100", 1100, 700);
         if (!((JButton)field(details, "apply")).isEnabled())
             throw new AssertionError("JSON staging became disabled during rendering; draft=" + field(details, "draft")
-                    + ", text=" + ((JTextArea)field(details, "valueArea")).getText());
+                    + ", text=" + ((javax.swing.text.JTextComponent)field(details, "valueArea")).getText());
         invoke(details, "cancelEditing", new Class<?>[0]);
         render(editor, theme + "-cell-json-cancelled-1100", 1100, 700);
         if (!viewingBounds.equals(SwingUtilities.convertRectangle(valueViewport.getParent(), valueViewport.getBounds(), details)))

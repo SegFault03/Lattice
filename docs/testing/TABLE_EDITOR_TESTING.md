@@ -27,6 +27,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.8 foreign key navigation | `ui/ForeignKeyActionsTest`, `provider/MetadataRelationshipTest` | Ctrl+Click on a key opens the referenced row without toggling the selection; NULL keys and plain columns stay ordinary clicks; several keys filter with IN; referencing columns read from the driver |
 | T1.10 column layout | `grid/ColumnLayoutTest`, `ui/DatabaseTableTest` | Saved layouts survive added and dropped columns; moves never cross the pinned edge; hidden columns keep their slots and the last shown column cannot hide; the freeze grip's pin count; pinned columns take the pointer at the viewport edge and scrolling cells clear them |
 | T1.9 selection aggregates | `grid/SelectionAggregatesTest`, `ui/SelectionAggregateReadoutTest` | NULL, DEFAULT, text, NaN and infinities skipped like SQL aggregates; distinct by numeric value; scale cap and scientific notation; dates and date-times on one timeline, mixed kinds without min/max; the footer's fallback; the two-cell threshold and rows marked for deletion left out |
+| T1.11 value editors | `ui/CellValuePresentationTest`, `ui/CellDetailsPanelTest` | Views chosen from the content and the grid's binary format labels; hex dump alignment and its 64 KB stop; JSON errors with line, column and what was expected; JSON columns refusing a draft that does not parse while text columns only warn; image preview and the chosen view staying with its column |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
 Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
@@ -218,7 +219,22 @@ Use a text editor or spreadsheet to inspect and prepare clipboard contents.
 | 12 | **Columns**, **Reset Layout**. | Natural order and widths, nothing hidden or pinned; the button reads "Columns". |
 | 13 | Repeat 2 and 4 in dark and at font scale 2.0. | Struck-through names, pin icons and the pinned divider stay legible. |
 
-### 3.11 Cross-cutting
+### 3.11 Value editors (T1.11)
+
+Use a fixture table with a JSON column, an image BLOB, another BLOB (for example gzip), a multi-line TEXT value and a
+LONGTEXT over 1 Mi characters.
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | Inspect a JSON cell (Alt+Enter). | **JSON** view: indented, keys, strings, numbers and keywords coloured in the editor scheme's colours; summary "JSON · N characters". **Text** shows the stored text. |
+| 2 | **Edit value**, delete a comma. | The next token is underlined; "Not valid JSON · line L, column C: expected , or }" appears. On a JSON column **Stage change** is disabled ("Fix it to stage."); on a text column it stays enabled with a warning. **Format** indents a valid draft. |
+| 3 | Inspect an image BLOB. | **Image** fits the picture on a checkerboard; summary "PNG · W × H · size"; the grid shows "PNG · 5.5 KB". **Hex** switches; the choice holds for other rows of the column. |
+| 4 | Inspect a non-image BLOB; resize the side panel. | **Hex**: offset, byte pairs and characters; 8 bytes a row in a narrow panel, 16 when wide. **Text** decodes UTF-8 with dots for control characters. |
+| 5 | **Save to File** on the image, then on the LONGTEXT. | A save dialog named `<table>-<column>.png` / `.txt`; the file matches the database value in full, including the truncated LONGTEXT. |
+| 6 | **Load from File** on a BLOB cell with an image under 2 MB, then with a larger file. | The first is staged ("Commit saves it") and previews as an image; the second shows a warning banner and stages nothing. |
+| 7 | Repeat 1–3 in dark and at font scale 2.0. | Colours stay legible; the summary truncates instead of overlapping "Value". |
+
+### 3.12 Cross-cutting
 
 | # | Steps | Expected |
 |---|---|---|

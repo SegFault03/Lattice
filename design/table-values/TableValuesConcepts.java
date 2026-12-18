@@ -69,6 +69,11 @@ public final class TableValuesConcepts {
                 try {
                     List<String> states = List.of("01-json", "02-json-edit", "03-image", "04-hex", "05-text", "06-truncated");
                     List<String> defaults = List.of("01-json", "03-image");
+                    if (args.length > 2 && args[2].equals("built")) {
+                        for (String state : dark ? defaults : states) built("f-" + state, t);
+                        if (!dark) { doubleFonts(); fontTwo = true; built("f-01-json-font2", t); }
+                        return;
+                    }
                     if (dark) {
                         for (String concept : List.of("a", "b", "c")) for (String state : defaults) frame(concept + "-" + state, t);
                         baseline("00-baseline-json", t);
@@ -195,6 +200,24 @@ public final class TableValuesConcepts {
         JTable table = (JTable) field(panel, "dataTable");
         int col = name.contains("binary") ? AVATAR : PREFS;
         openInspector(panel, table, col);
+        render(panel, table, col, null, null, name + "-" + theme);
+    }
+
+    /** The production Cell tab after T1.11, same cell and state as the concept frames. */
+    private static void built(String name, String theme) throws Exception {
+        String step = name.substring(2).replace("-font2", "");
+        int col = column(step);
+        TableDataEditorPanel panel = panel();
+        JTable table = (JTable) field(panel, "dataTable");
+        openInspector(panel, table, col);
+        Object cell = field(panel, "cellDetails");
+        ((JComponent) field(cell, "valueScroll")).setPreferredSize(new Dimension(100, JBUI.scale(step.equals("02-json-edit") || step.equals("06-truncated") ? 200 : step.equals("03-image") ? 250 : 300)));
+        if (step.equals("02-json-edit")) {
+            invoke(cell, "beginEdit");
+            javax.swing.text.JTextComponent area = (javax.swing.text.JTextComponent) field(cell, "valueArea");
+            area.setText(area.getText().replace("\"theme\": \"light\",", "\"theme\": \"light\""));
+            invokeAny(cell, "recolor");
+        }
         render(panel, table, col, null, null, name + "-" + theme);
     }
 

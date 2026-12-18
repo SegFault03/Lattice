@@ -25,29 +25,22 @@ final class CellDetailsPanel extends JPanel {
         void apply(Cell cell, String text); void setNull(Cell cell); void useDefault(Cell cell);
         void revert(Cell cell); void editTable(); void close();
         default void draftChanged() {}
+        /** Writes the value to a file the user picks; a truncated value is read again in full. */
+        default void saveToFile(Cell cell) {}
+        /** Stages a file's bytes as the cell's new binary value. */
+        default void loadFromFile(Cell cell) {}
     }
 
     private final Actions actions;
     private final JTextArea title = selectableText();
     private final JLabel eyebrow = new JLabel();
     private final JTextArea identity = selectableText();
-    private final JLabel summary = new JLabel();
-    private final JLabel valueHeading = new JLabel("Value");
-    private final JTextArea valueArea = new JTextArea() {
-        @Override public void updateUI() {
-            javax.swing.text.Caret previous = getCaret();
-            int dot = previous == null ? 0 : previous.getDot();
-            int mark = previous == null ? 0 : previous.getMark();
-            super.updateUI();
-            if (previous != null) SwingUtilities.invokeLater(() -> {
-                javax.swing.text.Caret current = getCaret();
-                if (current == null || getDocument() == null) return;
-                int length = getDocument().getLength();
-                current.setDot(Math.min(mark, length));
-                current.moveDot(Math.min(dot, length));
-            });
-        }
+    private final JLabel summary = new JLabel() {
+        { ToolTipManager.sharedInstance().registerComponent(this); }
+        @Override public String getToolTipText(java.awt.event.MouseEvent event) { return getPreferredSize().width > getWidth() ? getText() : null; }
     };
+    private final JLabel valueHeading = new JLabel("Value");
+    private final ValueText valueArea = new ValueText();
     private final JScrollPane valueScroll = new JScrollPane(valueArea);
     private final ResizeHandle valueResizeHandle = new ResizeHandle("Resize value area vertically", false, 1,
             () -> valueScroll.getPreferredSize().height, this::resizeValueArea);
@@ -81,11 +74,24 @@ final class CellDetailsPanel extends JPanel {
     private final JToggleButton formattedTab = new PresentationToggle("Formatted");
     private final JToggleButton rawTab = new PresentationToggle("Raw");
     private final JToggleButton wrap = new PresentationToggle("Wrap");
+    /** The Wrap choice; kept apart from the pane, which never wraps the image or hex views. */
+    private boolean wrapLines = true;
     private final JButton edit = new InspectorButton("Edit value", AllIcons.Actions.Edit, ButtonStyle.SECONDARY);
     private final JButton copy = new QuietButton("", AllIcons.Actions.Copy);
     private final JButton setNull = new InspectorButton("Set NULL", null, ButtonStyle.SECONDARY);
     private final JButton useDefault = new InspectorButton("Set default", null, ButtonStyle.SECONDARY);
     private final JButton revert = new InspectorButton("Revert", AllIcons.Actions.Rollback, ButtonStyle.SECONDARY);
+    private final JButton format = new InspectorButton("Format", AllIcons.Actions.ReformatCode, ButtonStyle.SECONDARY);
+    private final HeaderIconButton saveFile = new HeaderIconButton(AllIcons.Actions.MenuSaveall);
+    private final HeaderIconButton loadFile = new HeaderIconButton(AllIcons.Actions.Upload);
+    private final ValueImageView imageView = new ValueImageView();
+    private CellValuePresentation.Views views;
+    private java.awt.image.BufferedImage image;
+    /** The view chosen per table column ("table#column"), kept while it still applies to the column's values. */
+    private final java.util.Map<String, CellValuePresentation.View> chosenViews = new java.util.HashMap<>();
+    private int hexRow = 8;
+    private boolean colorPending;
+    private Object jsonError;
     private boolean copiedHintVisible;
     private boolean copyHovered;
     private final javax.swing.Timer copiedTimer = new javax.swing.Timer(1800, event -> dismissCopiedHint());
@@ -140,6 +146,45 @@ final class CellDetailsPanel extends JPanel {
     private final JPanel controls = new JPanel(new GridLayout(1, 1));
     private LookAndFeel lastLookAndFeel;
     private boolean structuredValue;
+
+    /** The value text: a styled pane so JSON can be colored, with a text area's wrap switch. Keeps its selection across theme changes. */
+    private static final class ValueText extends JTextPane {
+        private boolean lineWrap = true;
+        void setLineWrap(boolean wrap) { lineWrap = wrap; revalidate(); repaint(); }
+        boolean getLineWrap() { return lineWrap; }
+        @Override public boolean getScrollableTracksViewportWidth() {
+            return lineWrap || getParent() == null || getUI().getPreferredSize(this).width <= getParent().getWidth();
+        }
+        @Override public void updateUI() {
+            javax.swing.text.Caret previous = getCaret();
+            int dot = previous == null ? 0 : previous.getDot();
+            int mark = previous == null ? 0 : previous.getMark();
+            super.updateUI();
+            if (previous != null) SwingUtilities.invokeLater(() -> {
+                javax.swing.text.Caret current = getCaret();
+                if (current == null || getDocument() == null) return;
+                int length = getDocument().getLength();
+                current.setDot(Math.min(mark, length));
+                current.moveDot(Math.min(dot, length));
+            });
+        }
+    }
+
+    /** A wavy underline in the error color under a JSON problem's position. */
+    private static final javax.swing.text.Highlighter.HighlightPainter SQUIGGLE = (graphics, from, to, bounds, component) -> {
+        try {
+            Rectangle start = component.modelToView2D(from).getBounds(), end = component.modelToView2D(to).getBounds();
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setColor(JBColor.namedColor("Label.errorForeground", new JBColor(0xB83232, 0xFF8282)));
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int step = JBUI.scale(2), y = start.y + start.height - step, right = end.y == start.y ? Math.max(end.x, start.x + JBUI.scale(8)) : start.x + JBUI.scale(8);
+            java.awt.geom.Path2D path = new java.awt.geom.Path2D.Float();
+            path.moveTo(start.x, y);
+            for (int x = start.x, i = 0; x < right; x += step, i++) path.lineTo(x + step, y + (i % 2 == 0 ? -step : 0));
+            g.draw(path);
+            g.dispose();
+        } catch (javax.swing.text.BadLocationException ignored) { }
+    };
 
     private static final class Body extends JPanel implements Scrollable {
         @Override public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
@@ -413,13 +458,19 @@ final class CellDetailsPanel extends JPanel {
         tabs.setOpaque(false);
         styleTextToggle(formattedTab); styleTextToggle(rawTab); styleTextToggle(wrap);
         ButtonGroup presentation = new ButtonGroup(); presentation.add(formattedTab); presentation.add(rawTab);
-        formattedTab.setToolTipText("Pretty-print structured content"); rawTab.setToolTipText("Show the stored value without formatting");
         wrap.setToolTipText("Wrap long lines");
-        formattedTab.addActionListener(e -> { rawMode = false; if (!editing) renderValue(); updateTabs(); });
-        rawTab.addActionListener(e -> { rawMode = true; if (!editing) renderValue(); updateTabs(); });
-        wrap.addActionListener(e -> { valueArea.setLineWrap(wrap.isSelected()); valueArea.setWrapStyleWord(wrap.isSelected()); refreshTextToggle(wrap); });
-        tabs.add(formattedTab); tabs.add(rawTab); tabs.add(wrap);
-        valueArea.setLineWrap(true); valueArea.setWrapStyleWord(true); valueArea.setEditable(false);
+        formattedTab.addActionListener(e -> chooseView(false));
+        rawTab.addActionListener(e -> chooseView(true));
+        wrap.addActionListener(e -> { wrapLines = wrap.isSelected(); valueArea.setLineWrap(wrapLines); refreshTextToggle(wrap); });
+        saveFile.addActionListener(e -> { if (cell != null) actions.saveToFile(cell); });
+        loadFile.setToolTipText("Load from File… · stages the file's bytes as this value");
+        loadFile.getAccessibleContext().setAccessibleName("Load value from file");
+        loadFile.addActionListener(e -> { if (cell != null && cell.editable() && !busy && !editing) actions.loadFromFile(cell); });
+        tabs.add(formattedTab); tabs.add(rawTab); tabs.add(wrap); tabs.add(loadFile); tabs.add(saveFile);
+        valueArea.setLineWrap(true); valueArea.setEditable(false);
+        valueScroll.addComponentListener(new ComponentAdapter() {
+            @Override public void componentResized(ComponentEvent event) { if (!editing && currentView() == CellValuePresentation.View.HEX && hexRowFor() != hexRow) renderValue(); }
+        });
         valueArea.getAccessibleContext().setAccessibleName("Cell value");
         valueArea.setBorder(JBUI.Borders.empty(12));
         valueScroll.setRowHeaderView(lineNumbers);
@@ -427,7 +478,9 @@ final class CellDetailsPanel extends JPanel {
         valueScroll.setMinimumSize(new Dimension(50, JBUI.scale(64)));
         JPanel valueLabelRow = new JPanel(new BorderLayout()); valueLabelRow.setOpaque(false);
         valueHeading.putClientProperty("lattice.section", Boolean.TRUE);
-        valueLabelRow.add(valueHeading, BorderLayout.WEST); valueLabelRow.add(summary, BorderLayout.EAST);
+        // The summary takes what the heading leaves and truncates there instead of drawing over it at large font sizes.
+        summary.setHorizontalAlignment(SwingConstants.RIGHT); summary.setBorder(JBUI.Borders.emptyLeft(12));
+        valueLabelRow.add(valueHeading, BorderLayout.WEST); valueLabelRow.add(summary, BorderLayout.CENTER);
         valueLabelRow.setBorder(JBUI.Borders.empty(16, 0, 8, 0));
         JPanel valuePresentation = new JPanel(new ColumnLayout()); valuePresentation.setOpaque(false);
         valuePresentation.add(valueLabelRow); valuePresentation.add(tabs);
@@ -455,7 +508,9 @@ final class CellDetailsPanel extends JPanel {
         useDefault.setToolTipText("Use database default"); useDefault.addActionListener(e -> selectSpecialValue(DraftKind.DEFAULT));
         revert.setToolTipText("Revert this pending value"); revert.addActionListener(e -> actions.revert(cell));
         apply.addActionListener(e -> applyDraft()); cancel.addActionListener(e -> cancelEdit());
-        actionsRow.add(apply); actionsRow.add(useDefault); actionsRow.add(setNull); actionsRow.add(cancel);
+        format.setToolTipText("Pretty-print the JSON in this draft");
+        format.addActionListener(e -> formatDraft());
+        actionsRow.add(apply); actionsRow.add(useDefault); actionsRow.add(setNull); actionsRow.add(cancel); actionsRow.add(format);
         actionsRow.add(edit); actionsRow.add(revert);
         actionGroup.setOpaque(false);
         actionGroup.add(actionsRow);
@@ -497,7 +552,13 @@ final class CellDetailsPanel extends JPanel {
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.CTRL_DOWN_MASK), "apply");
         getActionMap().put("apply", new AbstractAction() { public void actionPerformed(ActionEvent e) { if (editing) applyDraft(); } });
         valueArea.addMouseListener(new MouseAdapter() { public void mouseClicked(MouseEvent e) { if (e.getClickCount() == 2 && cell != null && cell.editable()) beginEdit(); } });
-        DatabaseUi.onTextChange(valueArea, () -> { if (editing && !updatingDraftValue) { draftKind = DraftKind.TEXT; updateValueTools(); updateEnabled(); actions.draftChanged(); } });
+        // Attribute changes (JSON coloring) fire changedUpdate; only inserted and removed text is an edit.
+        Runnable typed = () -> { if (editing && !updatingDraftValue) { draftKind = DraftKind.TEXT; recolorLater(); updateValueTools(); updateEnabled(); actions.draftChanged(); } };
+        valueArea.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent event) { typed.run(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent event) { typed.run(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent event) { }
+        });
         renderEmpty();
         lastLookAndFeel = UIManager.getLookAndFeel();
         refreshTheme();
@@ -591,7 +652,7 @@ final class CellDetailsPanel extends JPanel {
         editing = true; valueArea.setEditable(true); valueArea.setText(text);
         try { draftKind = DraftKind.valueOf(kind == null ? "TEXT" : kind); }
         catch (IllegalArgumentException ignored) { draftKind = DraftKind.TEXT; }
-        updateEnabled();
+        recolor(); updateEnabled();
     }
     void cancelEditing() { cancelEdit(); }
     int inspectedRow() { return cell == null ? -1 : cell.modelRow(); }
@@ -628,7 +689,7 @@ final class CellDetailsPanel extends JPanel {
         valueScroll.setVisible(true); edit.setVisible(true);
         valueBlock.setVisible(true); tableNote.setVisible(true);
         ColumnMetadata c = cell.column();
-        structuredValue = CellValuePresentation.isStructured(cell.value());
+        prepareViews();
         eyebrow.setText(safe(cell.tableName()));
         eyebrow.setToolTipText(safe(cell.tableName()));
         title.setText(c == null ? "Cell value" : c.getName());
@@ -647,11 +708,7 @@ final class CellDetailsPanel extends JPanel {
             if (c.isGenerated() || c.isAutoIncrement()) addMetadata("Generated", c.isAutoIncrement() ? "Auto increment" : "Yes");
         }
         boolean invalid = cell.validationError() != null && !cell.validationError().isBlank();
-        validation.setText(invalid ? cell.validationError() : "");
-        validation.setIcon(invalid ? AllIcons.General.Error : null);
-        validation.putClientProperty("lattice.error", invalid);
-        validation.setForeground(JBColor.namedColor("Label.errorForeground", new JBColor(0xB83232, 0xFF8282)));
-        validation.setVisible(invalid);
+        refreshValidation();
         valueScroll.putClientProperty("JComponent.outline", invalid ? "error" : null);
         refreshValueBorder();
         if (cell.editabilityHint() != null && !cell.editabilityHint().isBlank()) addMetadata("", cell.editabilityHint());
@@ -696,36 +753,187 @@ final class CellDetailsPanel extends JPanel {
     private void addMetadata(String name, String value) {
         metadata.add(new MetadataRow(name, safe(value)));
     }
+    /** Chooses the views for the cell's value and the one to show: the column's last choice while it applies, else the first. */
+    private void prepareViews() {
+        image = null;
+        views = CellValuePresentation.views(cell.value());
+        if (views != null && views.first() == CellValuePresentation.View.IMAGE) {
+            image = ValueImageView.decode((byte[]) cell.value());
+            if (image == null) views = new CellValuePresentation.Views(CellValuePresentation.View.HEX, CellValuePresentation.View.TEXT);
+        }
+        structuredValue = views != null;
+        CellValuePresentation.View chosen = chosenViews.get(viewKey());
+        rawMode = views != null && chosen == views.second();
+        if (views != null) {
+            formattedTab.setText(views.first().label); rawTab.setText(views.second().label);
+            formattedTab.setToolTipText(viewTip(views.first())); rawTab.setToolTipText(viewTip(views.second()));
+            for (AbstractButton button : new AbstractButton[]{formattedTab, rawTab}) sizeControl(button);
+        }
+    }
+    private String viewKey() { return cell == null ? "" : cell.tableName() + "#" + cell.modelColumn(); }
+    private static String viewTip(CellValuePresentation.View view) {
+        return switch (view) {
+            case JSON -> "Formatted and colored JSON; the stored value is unchanged";
+            case TEXT -> "The stored value as text";
+            case IMAGE -> "Preview the image";
+            case HEX -> "Offset, bytes in hex and their printable characters";
+        };
+    }
+    private void chooseView(boolean second) {
+        rawMode = second;
+        if (views != null) chosenViews.put(viewKey(), second ? views.second() : views.first());
+        if (!editing) { renderValue(); updateValueTools(); }
+        updateTabs();
+    }
+    /** The view shown now, or null for plain text with no choice. */
+    private CellValuePresentation.View currentView() {
+        return cell == null || columnMode || views == null ? null : rawMode ? views.second() : views.first();
+    }
+    private static byte[] bytesOf(Object value) {
+        return value instanceof byte[] bytes ? bytes : value instanceof com.segfault03.ideadb.model.TruncatedValue cut && cut.preview() instanceof byte[] bytes ? bytes : null;
+    }
+    /** Bytes a hex row: 16 when the value area fits them, else 8. */
+    private int hexRowFor() {
+        FontMetrics metrics = valueArea.getFontMetrics(valueArea.getFont());
+        Insets insets = valueArea.getInsets();
+        int wide = metrics.charWidth('0') * (6 + 40 + 16) + insets.left + insets.right + JBUI.scale(16);
+        return valueScroll.getViewport().getWidth() >= wide ? 16 : 8;
+    }
+    /** True while the value is edited as JSON: a JSON-typed column, or a value that opened in the JSON view. */
+    private boolean jsonDraft() {
+        return editing && draftKind == DraftKind.TEXT && cell != null && (jsonColumn() || views != null && views.first() == CellValuePresentation.View.JSON);
+    }
+    private boolean jsonColumn() {
+        String type = cell == null || cell.column() == null ? null : cell.column().getTypeName();
+        return type != null && (type.equalsIgnoreCase("JSON") || type.equalsIgnoreCase("JSONB"));
+    }
     private void renderValue() {
         valueScroll.setVisible(!columnMode); valueArea.setEditable(editing);
-        String text = editing ? draft : rawMode ? CellValuePresentation.raw(cell == null ? null : cell.value())
-                : CellValuePresentation.formatted(cell == null ? null : cell.value());
-        valueArea.setText(text == null ? "" : text);
-        summary.setText(valueSummary(cell == null ? null : cell.value()));
+        CellValuePresentation.View view = editing ? null : currentView();
+        Object value = cell == null ? null : cell.value();
+        if (view == CellValuePresentation.View.IMAGE && image != null) {
+            imageView.setImage(image);
+            imageView.setBackground(new JBColor(0xFFFFFF, 0x1E1F22));
+            valueScroll.setViewportView(imageView);
+        } else {
+            if (valueScroll.getViewport().getView() != valueArea) valueScroll.setViewportView(valueArea);
+            valueArea.setBorder(view == CellValuePresentation.View.HEX ? JBUI.Borders.empty(8, 10) : JBUI.Borders.empty(12));
+            hexRow = hexRowFor();
+            String text = editing ? draft
+                    : view == CellValuePresentation.View.JSON ? CellValuePresentation.formatted(value)
+                    : view == CellValuePresentation.View.HEX ? CellValuePresentation.hexDump(bytesOf(value), hexRow)
+                    : view == CellValuePresentation.View.TEXT && bytesOf(value) != null ? CellValuePresentation.binaryText(bytesOf(value))
+                    : CellValuePresentation.raw(value);
+            valueArea.setText(text == null ? "" : text);
+            recolor();
+            valueArea.setCaretPosition(0);
+        }
+        summary.setText(valueSummary(value));
         valueArea.setBackground(new JBColor(0xFFFFFF, 0x1E1F22));
         valueArea.setForeground(JBColor.foreground());
-        valueArea.setCaretPosition(0); updateTabs();
+        updateTabs();
+    }
+    /** Colors JSON (the JSON view and JSON drafts) and marks a draft's first problem; everything else stays plain. */
+    private void recolor() {
+        colorPending = false;
+        boolean json = !editing ? currentView() == CellValuePresentation.View.JSON : jsonDraft();
+        if (json) JsonSwingHighlighter.apply(valueArea); else JsonSwingHighlighter.clear(valueArea);
+        if (jsonError != null) { valueArea.getHighlighter().removeHighlight(jsonError); jsonError = null; }
+        CellValuePresentation.JsonProblem problem = jsonDraft() ? CellValuePresentation.jsonProblem(valueArea.getText()) : null;
+        if (problem != null) {
+            int length = valueArea.getDocument().getLength();
+            int from = Math.min(problem.offset(), Math.max(0, length - 1));
+            int to = Math.min(length, from + Math.max(1, tokenLength(valueArea.getText(), from)));
+            try { jsonError = valueArea.getHighlighter().addHighlight(from, to, SQUIGGLE); }
+            catch (javax.swing.text.BadLocationException ignored) { }
+        }
+        refreshValidation();
+    }
+    private static int tokenLength(String text, int from) {
+        int end = from;
+        if (end < text.length() && text.charAt(end) == '"') { end++; while (end < text.length() && text.charAt(end) != '"' && text.charAt(end) != '\n') end++; return end + 1 - from; }
+        while (end < text.length() && !Character.isWhitespace(text.charAt(end)) && ",:{}[]".indexOf(text.charAt(end)) < 0) end++;
+        return end - from;
+    }
+    /** Attribute changes are not allowed inside a document notification, so typing recolors once on the next event. */
+    private void recolorLater() {
+        if (colorPending) return;
+        colorPending = true;
+        SwingUtilities.invokeLater(() -> { if (colorPending) recolor(); });
+    }
+    /** One message under the value: a JSON draft's problem, else the grid's validation error, else the truncation note. */
+    private void refreshValidation() {
+        if (cell == null || columnMode) { validation.setVisible(false); return; }
+        CellValuePresentation.JsonProblem problem = jsonDraft() ? CellValuePresentation.jsonProblem(valueArea.getText()) : null;
+        String gridError = cell.validationError() != null && !cell.validationError().isBlank() ? cell.validationError() : null;
+        String text; Icon icon; boolean error;
+        if (problem != null) {
+            text = problem.describe() + (jsonColumn() ? ". Fix it to stage." : ". The column stores text, so it can still be staged.");
+            icon = jsonColumn() ? AllIcons.General.Error : AllIcons.General.Warning; error = jsonColumn();
+        } else if (gridError != null && !editing) { text = gridError; icon = AllIcons.General.Error; error = true; }
+        else if (!editing && cell.value() instanceof com.segfault03.ideadb.model.TruncatedValue cut) {
+            text = "Showing the first " + (cut.binary() ? CellValuePresentation.size(bytesOf(cut).length) : "1 Mi chars") + " of " + cut.sizeLabel()
+                    + ", read-only. Save to File writes the whole value.";
+            icon = AllIcons.General.Information; error = false;
+        } else { validation.setVisible(false); return; }
+        validation.setText(text);
+        validation.setIcon(icon);
+        validation.putClientProperty("lattice.error", error);
+        validation.setForeground(error ? JBColor.namedColor("Label.errorForeground", new JBColor(0xB83232, 0xFF8282)) : JBColor.foreground());
+        validation.setVisible(true);
+    }
+    private boolean blockedByJson() {
+        return jsonDraft() && jsonColumn() && CellValuePresentation.jsonProblem(valueArea.getText()) != null;
+    }
+    private void formatDraft() {
+        if (!jsonDraft()) return;
+        String text = valueArea.getText();
+        String pretty = CellValuePresentation.formatted(text);
+        if (!pretty.equals(text)) valueArea.setText(pretty);
     }
     private void updateTabs() {
         formattedTab.setSelected(!editing && !rawMode); rawTab.setSelected(editing || rawMode);
-        wrap.setSelected(valueArea.getLineWrap());
+        wrap.setSelected(wrapLines);
         refreshTextToggle(formattedTab); refreshTextToggle(rawTab); refreshTextToggle(wrap);
     }
     private void updateValueTools() {
         boolean structured = cell != null && structuredValue;
+        CellValuePresentation.View view = editing ? null : currentView();
+        boolean textual = view != CellValuePresentation.View.IMAGE && view != CellValuePresentation.View.HEX;
         String text = valueArea.getText();
         boolean multiline = text.contains("\n");
         formattedTab.setVisible(structured); rawTab.setVisible(structured);
-        wrap.setVisible(structured || multiline || text.length() > 80);
-        valueScroll.setRowHeaderView(multiline ? lineNumbers : null);
+        wrap.setVisible(textual && (structured || multiline || text.length() > 80));
+        valueArea.setLineWrap(textual && wrapLines);
+        boolean binaryValue = cell != null && !columnMode && (bytesOf(cell.value()) != null || binaryColumn());
+        saveFile.setVisible(cell != null && !columnMode && cell.value() != null && cell.value() != RowDefaults.Value.USE_DEFAULT && !editing);
+        saveFile.setToolTipText(cell != null && cell.value() instanceof com.segfault03.ideadb.model.TruncatedValue ? "Save the whole value to a file (reads it again from the database)" : "Save to File…");
+        saveFile.getAccessibleContext().setAccessibleName("Save value to file");
+        loadFile.setVisible(binaryValue && cell.editable() && !editing);
+        loadFile.setEnabled(!busy);
+        valueScroll.setRowHeaderView(multiline && textual ? lineNumbers : null);
         updateTabs();
-        tabs.setVisible(structured || wrap.isVisible());
+        tabs.setVisible(structured || wrap.isVisible() || saveFile.isVisible() || loadFile.isVisible());
     }
-    private void beginEdit() { if (cell == null || !cell.editable() || busy || editing) return; viewingActionsHeight = actionGroup.getPreferredSize().height; draft = CellValuePresentation.editable(cell.value()); editing = true; valueArea.setEditable(true); valueArea.setText(draft); summary.setText(valueSummary(draft)); valueArea.requestFocusInWindow(); valueArea.setCaretPosition(valueArea.getDocument().getLength()); updateEnabled(); }
+    private boolean binaryColumn() {
+        if (cell == null || cell.column() == null) return false;
+        int type = cell.column().getDataType();
+        return type == java.sql.Types.BINARY || type == java.sql.Types.VARBINARY || type == java.sql.Types.LONGVARBINARY || type == java.sql.Types.BLOB;
+    }
+    private void beginEdit() {
+        if (cell == null || !cell.editable() || busy || editing) return;
+        viewingActionsHeight = actionGroup.getPreferredSize().height;
+        // Editing starts from the text in view: the JSON view's formatting, else the stored value (binary as 0x hex).
+        draft = currentView() == CellValuePresentation.View.JSON ? CellValuePresentation.formatted(cell.value()) : CellValuePresentation.editable(cell.value());
+        editing = true;
+        if (valueScroll.getViewport().getView() != valueArea) valueScroll.setViewportView(valueArea);
+        valueArea.setEditable(true); valueArea.setText(draft); recolor(); summary.setText(valueSummary(draft));
+        valueArea.requestFocusInWindow(); valueArea.setCaretPosition(valueArea.getDocument().getLength()); updateEnabled();
+    }
     private void applyDraft() { if (!editing || busy || cell == null || !cell.editable() || !hasDraftChange()) return; stageCurrentEdit(); }
     private void stageCurrentEdit() {
         String text = valueArea.getText(); Cell target = cell; DraftKind kind = draftKind;
-        editing = false; draft = null; draftKind = DraftKind.TEXT; valueArea.setEditable(false); updateEnabled();
+        editing = false; draft = null; draftKind = DraftKind.TEXT; valueArea.setEditable(false); recolor(); updateEnabled();
         if (target != null) switch (kind) {
             case TEXT -> actions.apply(target, text);
             case NULL -> actions.setNull(target);
@@ -739,6 +947,7 @@ final class CellDetailsPanel extends JPanel {
             valueArea.setText(kind == DraftKind.NULL ? "NULL" : "(Default)");
             draftKind = kind;
         } finally { updatingDraftValue = false; }
+        recolor();
         updateEnabled(); actions.draftChanged();
     }
     private void cancelEdit() { if (!editing) return; editing = false; draft = null; draftKind = DraftKind.TEXT; renderValue(); updateEnabled(); actions.draftChanged(); }
@@ -787,7 +996,9 @@ final class CellDetailsPanel extends JPanel {
     private void updateEnabled() {
         edit.setEnabled(cell != null && cell.editable() && !busy && !editing);
         edit.setVisible(cell != null && !columnMode && !editing && !cell.modified());
-        apply.setEnabled(hasDraftChange() && !busy && cell != null && cell.editable()); cancel.setEnabled(editing && !busy);
+        apply.setEnabled(hasDraftChange() && !busy && cell != null && cell.editable() && !blockedByJson()); cancel.setEnabled(editing && !busy);
+        apply.setToolTipText(blockedByJson() ? "Fix the JSON to stage it; the column only accepts valid JSON" : "Stage this value; Commit saves it to the database");
+        format.setVisible(jsonDraft()); format.setEnabled(!busy && jsonDraft() && CellValuePresentation.jsonProblem(valueArea.getText()) == null);
         updateValueStates();
         formattedTab.setEnabled(!editing); rawTab.setEnabled(!editing);
         apply.setVisible(editing && !columnMode); cancel.setVisible(editing && !columnMode);
@@ -801,6 +1012,7 @@ final class CellDetailsPanel extends JPanel {
         } : valueSummary(cell.value()) + " · Unchanged");
         close.setToolTipText(editing ? "Cancel edit and close details" : "Close details");
         close.getAccessibleContext().setAccessibleDescription(close.getToolTipText());
+        refreshValidation();
         updateFooter();
         resizeContentBlocks(); content.revalidate(); content.repaint();
     }
@@ -848,7 +1060,7 @@ final class CellDetailsPanel extends JPanel {
             tableNoteLabel.setFont(labelFont); footerLabel.setFont(labelFont); validation.setFont(labelFont);
             valueArea.setFont(DatabaseUi.codeFont(labelFont.getSize2D()));
         }
-        if (buttonFont != null) for (AbstractButton button : new AbstractButton[]{formattedTab, rawTab, wrap, edit, copy, setNull, useDefault, revert, apply, cancel, editTable}) {
+        if (buttonFont != null) for (AbstractButton button : new AbstractButton[]{formattedTab, rawTab, wrap, edit, copy, setNull, useDefault, revert, apply, cancel, format, editTable}) {
             button.setOpaque(false); button.setForeground(JBColor.foreground());
             button.setFont(buttonFont);
             if (!(button instanceof InspectorButton) && !(button instanceof PresentationToggle)) {
@@ -857,8 +1069,8 @@ final class CellDetailsPanel extends JPanel {
             sizeControl(button);
         }
         int actionHeight = JBUI.scale(28);
-        for (JButton button : new JButton[]{edit, useDefault, setNull, apply, cancel, copy}) actionHeight = Math.max(actionHeight, button.getPreferredSize().height);
-        for (JButton button : new JButton[]{edit, useDefault, setNull, apply, cancel, copy})
+        for (JButton button : new JButton[]{edit, useDefault, setNull, apply, cancel, format, copy}) actionHeight = Math.max(actionHeight, button.getPreferredSize().height);
+        for (JButton button : new JButton[]{edit, useDefault, setNull, apply, cancel, format, copy})
             button.setPreferredSize(new Dimension(button.getPreferredSize().width, actionHeight));
         title.setForeground(JBColor.foreground());
         summary.setForeground(new JBColor(0x667185, 0xAAB3C1));
@@ -934,15 +1146,24 @@ final class CellDetailsPanel extends JPanel {
         if (component instanceof Container container)
             for (Component child : container.getComponents()) refreshMetadataColors(child);
     }
-    private static String valueSummary(Object value) {
+    private String valueSummary(Object value) {
         if (value == RowDefaults.Value.USE_DEFAULT) return "Database default";
         if (value == null) return "SQL NULL";
         if (value instanceof String text && text.isEmpty()) return "Empty string · 0 characters";
-        if (value instanceof com.segfault03.ideadb.model.TruncatedValue cut) return "Preview only · " + cut.sizeLabel() + " · too large to edit here";
-        if (value instanceof byte[] bytes) return bytes.length + (bytes.length == 1 ? " byte" : " bytes");
+        if (value instanceof com.segfault03.ideadb.model.TruncatedValue cut) return cut.sizeLabel() + " · " + (cut.binary() ? CellValuePresentation.size(bytesOf(cut).length) : "1 Mi") + " loaded";
+        if (value instanceof byte[] bytes) {
+            String format = CellValuePresentation.binaryFormat(bytes);
+            java.awt.image.BufferedImage picture = cell != null && value == cell.value() ? image : null;
+            String size = String.format(java.util.Locale.ROOT, "%,d %s", bytes.length, bytes.length == 1 ? "byte" : "bytes");
+            return picture != null ? format + " · " + picture.getWidth() + " × " + picture.getHeight() + " · " + CellValuePresentation.size(bytes.length)
+                    : format != null ? format + " · " + size : size;
+        }
         String s = CellValuePresentation.raw(value);
         int characters = s.codePointCount(0, s.length());
-        return characters + (characters == 1 ? " character" : " characters");
+        long lines = s.chars().filter(c -> c == '\n').count() + 1;
+        return (CellValuePresentation.isStructured(value) ? "JSON · " : "")
+                + String.format(java.util.Locale.ROOT, "%,d", characters) + (characters == 1 ? " character" : " characters")
+                + (lines > 1 ? String.format(java.util.Locale.ROOT, " · %,d lines", lines) : "");
     }
     private static String safe(String s) { return s == null ? "" : s; }
 }

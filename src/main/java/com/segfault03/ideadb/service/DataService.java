@@ -171,6 +171,45 @@ public class DataService {
         }
     }
 
+    /** Writes one saved value to a file in full, streamed past the display limits (binary as stored, text as UTF-8). Returns the bytes written. */
+    public long writeValue(Connection conn, ConnectionConfig config, String dbName, String tableName, String column,
+                           Map<String, Object> pkVals, java.nio.file.Path target) throws Exception {
+        requireKeys(pkVals);
+        StringBuilder sb = new StringBuilder("SELECT ").append(DdlService.quoteIdentifier(config, column)).append(" FROM ")
+                .append(DdlService.formatTable(config, dbName, tableName)).append(" WHERE ");
+        List<String> pkKeys = new ArrayList<>(pkVals.keySet());
+        for (int i = 0; i < pkKeys.size(); i++) {
+            sb.append(DdlService.quoteIdentifier(config, pkKeys.get(i))).append(" = ?");
+            if (i < pkKeys.size() - 1) sb.append(" AND ");
+        }
+        try (PreparedStatement ps = conn.prepareStatement(sb.toString())) {
+            for (int i = 0; i < pkKeys.size(); i++) bind(config, ps, i + 1, pkVals.get(pkKeys.get(i)));
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new SQLException("The row is no longer in the table. Refresh and retry.");
+                int type = rs.getMetaData().getColumnType(1);
+                boolean binary = type == Types.BINARY || type == Types.VARBINARY || type == Types.LONGVARBINARY || type == Types.BLOB;
+                try (var out = java.nio.file.Files.newOutputStream(target)) {
+                    if (binary) {
+                        try (java.io.InputStream in = rs.getBinaryStream(1)) {
+                            if (in == null) throw new SQLException("The value is NULL now");
+                            return in.transferTo(out);
+                        }
+                    }
+                    try (java.io.Reader in = rs.getCharacterStream(1)) {
+                        if (in == null) throw new SQLException("The value is NULL now");
+                        var counting = new java.io.FilterOutputStream(out) {
+                            long count;
+                            @Override public void write(int b) throws java.io.IOException { out.write(b); count++; }
+                            @Override public void write(byte[] b, int off, int len) throws java.io.IOException { out.write(b, off, len); count += len; }
+                        };
+                        try (var writer = new java.io.OutputStreamWriter(counting, java.nio.charset.StandardCharsets.UTF_8)) { in.transferTo(writer); }
+                        return counting.count;
+                    }
+                }
+            }
+        }
+    }
+
     private static void bind(ConnectionConfig config,PreparedStatement statement,int index,Object value) throws SQLException {
         // Connector/J maps BigInteger through signed BIGINT unless it is bound as DECIMAL.
         DatabaseProviders.get(config.getType()).bind(statement,index,value);

@@ -58,7 +58,7 @@ class CellDetailsPanelTest {
             assertFalse(field(panel, "apply", JButton.class).isEnabled());
             panel.setBusy(false); click(panel, "cancel");
             assertFalse(panel.isEditing()); assertFalse(panel.hasDraftChange());
-            assertEquals("original", field(panel, "valueArea", JTextArea.class).getText());
+            assertEquals("original", field(panel, "valueArea", javax.swing.text.JTextComponent.class).getText());
             panel.restoreDraft(known, "recovered text"); click(panel, "apply");
             assertEquals(List.of("recovered text"), actions.applied);
             assertFalse(panel.isEditing());
@@ -118,7 +118,7 @@ class CellDetailsPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             RecordingActions actions = new RecordingActions(); CellDetailsPanel panel = new CellDetailsPanel(actions);
             panel.showCell(cell("before", 0)); click(panel, "edit");
-            field(panel, "valueArea", JTextArea.class).setText("changed");
+            field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("changed");
             assertFalse(panel.showCell(cell("another", 1)));
             assertEquals(0, panel.inspectedRow());
             assertEquals("changed", panel.draftText());
@@ -135,7 +135,7 @@ class CellDetailsPanelTest {
             for (boolean escape : new boolean[]{false, true}) {
                 RecordingActions actions = new RecordingActions(); CellDetailsPanel panel = new CellDetailsPanel(actions);
                 panel.showCell(cell(null, 0)); click(panel, "edit");
-                field(panel, "valueArea", JTextArea.class).setText("discard me");
+                field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("discard me");
                 if (escape) panel.handleEscape(); else click(panel, "close");
                 assertTrue(actions.applied.isEmpty()); assertEquals(1, actions.closes);
                 assertFalse(panel.isEditing());
@@ -161,7 +161,7 @@ class CellDetailsPanelTest {
             assertEquals("2 characters", field(panel, "summary", JLabel.class).getText());
             assertTrue(actions.applied.isEmpty()); assertTrue(panel.hasDraftChange());
             click(panel, "cancel");
-            assertEquals("before", field(panel, "valueArea", JTextArea.class).getText());
+            assertEquals("before", field(panel, "valueArea", javax.swing.text.JTextComponent.class).getText());
             assertEquals("6 characters", field(panel, "summary", JLabel.class).getText());
         });
     }
@@ -178,7 +178,7 @@ class CellDetailsPanelTest {
             assertTrue(formatted.isVisible()); assertTrue(formatted.isSelected());
             assertTrue(formatted.isFocusPainted()); assertTrue(raw.isFocusPainted());
             raw.doClick(0); assertTrue(raw.isSelected()); assertFalse(formatted.isSelected());
-            assertEquals("{\"x\":1}", field(panel, "valueArea", JTextArea.class).getText());
+            assertEquals("{\"x\":1}", field(panel, "valueArea", javax.swing.text.JTextComponent.class).getText());
         });
     }
 
@@ -197,7 +197,7 @@ class CellDetailsPanelTest {
             assertTrue(panel.hasDraftChange()); assertEquals(0, actions.nulls);
             assertEquals("NULL", panel.draftKind());
             click(panel, "cancel"); assertEquals(0, actions.nulls);
-            assertEquals("before", field(panel, "valueArea", JTextArea.class).getText());
+            assertEquals("before", field(panel, "valueArea", javax.swing.text.JTextComponent.class).getText());
             click(panel, "edit"); click(panel, "setNull"); click(panel, "apply");
             assertEquals(1, actions.nulls); assertFalse(panel.isEditing());
             panel.showCell(new CellDetailsPanel.Cell(original.tableName(), 0, 0, original.column(), null,
@@ -231,7 +231,7 @@ class CellDetailsPanelTest {
             panel.showCell(persisted);
             JButton defaults = field(panel, "useDefault", JButton.class);
             assertFalse(defaults.isVisible());
-            click(panel, "edit"); field(panel, "valueArea", JTextArea.class).setText("edited");
+            click(panel, "edit"); field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("edited");
             assertTrue(defaults.isVisible()); assertTrue(defaults.isEnabled());
             defaults.doClick(0); assertEquals(0, actions.defaults);
             assertTrue(panel.isEditing()); assertTrue(field(panel, "apply", JButton.class).isEnabled());
@@ -239,7 +239,7 @@ class CellDetailsPanelTest {
             panel.showCell(new CellDetailsPanel.Cell(persisted.tableName(), 0, 0, persisted.column(), null,
                     true, false, true, false, null, "New row", ""));
             assertFalse(defaults.isVisible());
-            click(panel, "edit"); field(panel, "valueArea", JTextArea.class).setText("edited");
+            click(panel, "edit"); field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("edited");
             assertTrue(defaults.isVisible());
             assertTrue(defaults.isEnabled()); defaults.doClick(0);
             assertEquals(1, actions.defaults); click(panel, "apply");
@@ -247,7 +247,7 @@ class CellDetailsPanelTest {
             var noDefault = new ColumnMetadata("value", "VARCHAR", Types.VARCHAR, 100, 0, true, false, false, null);
             panel.showCell(new CellDetailsPanel.Cell("customers", 0, 0, noDefault, null,
                     true, false, true, false, null, "New row", ""));
-            click(panel, "edit"); field(panel, "valueArea", JTextArea.class).setText("edited");
+            click(panel, "edit"); field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("edited");
             assertTrue(defaults.isVisible());
             assertFalse(defaults.isEnabled()); defaults.doClick(0); assertEquals(2, actions.defaults);
             click(panel, "cancel"); assertFalse(defaults.isVisible());
@@ -285,7 +285,7 @@ class CellDetailsPanelTest {
             JButton copy = field(panel, "copy", JButton.class);
             assertEquals("", copy.getText(), "Copy must be icon-only before use");
             assertFalse(copy.isVisible(), "Copy stays hidden without hover");
-            var area = field(panel, "valueArea", JTextArea.class);
+            var area = field(panel, "valueArea", javax.swing.text.JTextComponent.class);
             var entered = new java.awt.event.MouseEvent(area, java.awt.event.MouseEvent.MOUSE_ENTERED, 0, 0, 4, 4, 0, false);
             for (var listener : area.getMouseListeners()) listener.mouseEntered(entered);
             assertTrue(copy.isVisible());
@@ -346,7 +346,7 @@ class CellDetailsPanelTest {
                 for (int pass = 0; pass < 4; pass++) layout(panel);
                 assertEquals(original, SwingUtilities.convertRectangle(value.getParent(), value.getBounds(), panel),
                         "Entering raw edit mode must preserve the formatted viewport at " + size);
-                field(panel, "valueArea", JTextArea.class).setText("changed\n".repeat(30));
+                field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("changed\n".repeat(30));
                 for (int pass = 0; pass < 4; pass++) layout(panel);
                 assertEquals(original, SwingUtilities.convertRectangle(value.getParent(), value.getBounds(), panel));
                 click(panel, "cancel");
@@ -388,10 +388,10 @@ class CellDetailsPanelTest {
             for (int pass = 0; pass < 4; pass++) layout(panel);
             assertFalse(apply.isEnabled()); assertTrue(cancel.isVisible());
             assertEquals(apply.getHeight(), cancel.getHeight());
-            field(panel, "valueArea", JTextArea.class).append(" ");
+            { var area = field(panel, "valueArea", javax.swing.text.JTextComponent.class); area.setText(area.getText() + " "); }
             assertTrue(defaults.isVisible()); assertTrue(field(panel, "setNull", JButton.class).isVisible());
             assertTrue(apply.isEnabled(), "Typing into a JSON draft must enable staging");
-            field(panel, "valueArea", JTextArea.class).setText("changed");
+            field(panel, "valueArea", javax.swing.text.JTextComponent.class).setText("changed");
             assertTrue(apply.isEnabled()); assertEquals(Color.WHITE, apply.getForeground());
             cancel.doClick(0); assertFalse(panel.isEditing());
         });
@@ -440,5 +440,46 @@ class CellDetailsPanelTest {
             }
         }
         return null;
+    }
+
+    @Test void jsonColumnDraftsMustParseToStageWhileTextColumnsOnlyWarn() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            for (String type : new String[]{"JSON", "VARCHAR"}) {
+                CellDetailsPanel panel = new CellDetailsPanel(new RecordingActions());
+                panel.showCell(new CellDetailsPanel.Cell("customers", 0, 0,
+                        new ColumnMetadata("preferences", type, Types.VARCHAR, 0, 0, true, false, false, null),
+                        "{\"theme\":\"light\",\"tags\":[]}", false, false, true, false, null, "id = 1001", ""));
+                click(panel, "edit");
+                var area = field(panel, "valueArea", javax.swing.text.JTextComponent.class);
+                assertTrue(area.getText().contains("\n  \"theme\""), "Editing starts from the formatted JSON in view");
+                area.setText(area.getText().replace("\"light\",", "\"light\""));
+                JLabel validation = field(panel, "validation", JLabel.class);
+                assertTrue(validation.isVisible() && validation.getText().startsWith("Not valid JSON · line 3"), validation.getText());
+                assertEquals(type.equals("VARCHAR"), field(panel, "apply", JButton.class).isEnabled());
+                assertFalse(field(panel, "format", JButton.class).isEnabled());
+            }
+        });
+    }
+
+    @Test void imagesPreviewAndTheChosenViewStaysWithItsColumn() throws Exception {
+        java.awt.image.BufferedImage picture = new java.awt.image.BufferedImage(4, 3, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(picture, "png", png);
+        SwingUtilities.invokeAndWait(() -> {
+            CellDetailsPanel panel = new CellDetailsPanel(new RecordingActions());
+            panel.showCell(cell(png.toByteArray(), 0));
+            JScrollPane scroll = field(panel, "valueScroll", JScrollPane.class);
+            assertSame(field(panel, "imageView", ValueImageView.class), scroll.getViewport().getView());
+            assertTrue(field(panel, "summary", JLabel.class).getText().startsWith("PNG · 4 × 3 · "));
+            JToggleButton hex = field(panel, "rawTab", JToggleButton.class);
+            assertEquals("Hex", hex.getText());
+            hex.doClick(0);
+            assertTrue(field(panel, "valueArea", javax.swing.text.JTextComponent.class).getText().startsWith("0000 8950 4E47"));
+            panel.showCell(cell(png.toByteArray(), 1));
+            assertTrue(hex.isSelected(), "The column keeps the view chosen for it");
+            panel.showCell(cell("{\"a\":1}", 2));
+            assertEquals("JSON", field(panel, "formattedTab", JToggleButton.class).getText());
+            assertTrue(field(panel, "formattedTab", JToggleButton.class).isSelected(), "A view that does not apply falls back to the first");
+        });
     }
 }
