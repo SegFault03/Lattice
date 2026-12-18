@@ -102,6 +102,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: FK navigation (T1.8), deleted at the owner's request (chosen A Go to and Find Usages, built without the New Tab item; concept code deleted after accept).
 - Concept artifacts: selection aggregates (T1.9), deleted at the owner's request (chosen B One aggregate whose readout is the chooser; concept code deleted after accept).
 - Concept artifacts: column hide, reorder and pin (T1.10), deleted at the owner's request (chosen 2026-12-13: A Columns popup with B's freeze grip; built as one table with the pinned columns painted over the scrolled area, not a second grid; no drag reorder inside the popup (Alt+Up/Down and header drag); the grip sits in the middle of the pinned edge, whose top and bottom still resize; pinned headers do not drag; built and accepted 2026-12-14; concept code deleted after accept).
+- Concept artifacts: value editors (T1.11), https://claude.ai/artifact/QDUkKF5E77Mwm3KDNH7LAb (A Views in the Cell tab, B Value in an editor tab, C Quick Look popup; awaiting the owner's pick; study in `design/table-values/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.

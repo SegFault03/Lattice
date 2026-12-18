@@ -67,7 +67,8 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 
 ## Next
 - T1.10: three real-IDE defects fixed (section above); rerun on `c772cd7` plus the stricter 3.10.4 check (`24e54ea`) passed every driven step in light and dark, no ERROR lines (2026-12-14). Not driven: #3's one-column refusal, #13 font 2.0. Accepted by the owner 2026-12-14.
-- Next: T1.11 value editors (JSON with formatting, binary as hex or image preview, long text), then T1.12 platform actions (R1). UI process: research, concepts, owner pick.
+- T1.11 value editors (2026-12-18, branch `claude/workspace`): research in `.temp/research/T1.11-value-editors.md` (DataGrip, DBeaver, DbVisualizer, TablePlus, Beekeeper Studio, MySQL Workbench, BinEd); concept study `design/table-values/` (render with `python design/table-values/render.py`, frames in `.temp/concepts/table-values/`), 28 headless frames published at https://claude.ai/artifact/QDUkKF5E77Mwm3KDNH7LAb: A Views in the Cell tab (recommended), B Value in an editor tab (radical), C Quick Look popup. Waiting for the owner's pick; build nothing before it.
+- Then T1.12 platform actions (R1).
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
