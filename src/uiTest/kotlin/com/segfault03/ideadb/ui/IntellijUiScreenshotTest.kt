@@ -3864,7 +3864,8 @@ class IntellijUiScreenshotTest {
                 written = nameSaveTarget(dialog, target, extension, projectDirectory)
                 dialog.pressButton("OK")
             }
-            waitUntil("${written.fileName} written", 30_000) { editor.hasSubtext("to ${written.fileName}") }
+            // "Saving … to <file>…" shows while the write runs; only "Saved … to <file>" means it finished.
+            waitUntil("${written.fileName} written", 30_000) { editor.hasSubtext("Saved ") && editor.hasSubtext("to ${written.fileName} · ") }
             return written
         }
 
