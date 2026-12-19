@@ -218,6 +218,8 @@ public final class TableValuesConcepts {
             area.setText(area.getText().replace("\"theme\": \"light\",", "\"theme\": \"light\""));
             invokeAny(cell, "recolor");
         }
+        // Hover Save beside the filled Wrap toggle, to check that the two fills keep apart.
+        if (step.equals("01-json")) ((AbstractButton) field(cell, "saveFile")).getModel().setRollover(true);
         render(panel, table, col, null, null, name + "-" + theme);
     }
 

@@ -142,7 +142,8 @@ final class CellDetailsPanel extends JPanel {
     private DraftKind draftKind = DraftKind.TEXT;
     private boolean updatingDraftValue;
     private final WrappingLabel validation = new WrappingLabel("");
-    private final JPanel tabs = new JPanel(new ActionLayout(2));
+    // 6 px between the view tabs and icon buttons, so adjacent hover fills never touch.
+    private final JPanel tabs = new JPanel(new ActionLayout(6));
     private final JPanel controls = new JPanel(new GridLayout(1, 1));
     private LookAndFeel lastLookAndFeel;
     private boolean structuredValue;
@@ -486,7 +487,7 @@ final class CellDetailsPanel extends JPanel {
         add(bodyScroll, BorderLayout.CENTER);
         identity.setForeground(DatabaseUi.SECONDARY_TEXT);
         summary.setForeground(DatabaseUi.SECONDARY_TEXT);
-        tabs.setOpaque(false);
+        tabs.setOpaque(false); tabs.setBorder(JBUI.Borders.emptyBottom(4)); // room between the fills and the value box
         styleTextToggle(formattedTab); styleTextToggle(rawTab);
         ButtonGroup presentation = new ButtonGroup(); presentation.add(formattedTab); presentation.add(rawTab);
         wrap.setToolTipText("Wrap long lines");
