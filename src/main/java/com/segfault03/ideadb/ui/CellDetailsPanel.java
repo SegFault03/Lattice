@@ -413,7 +413,7 @@ final class CellDetailsPanel extends JPanel {
             boolean hover = getModel().isRollover() || isFocusOwner() && DatabaseUi.isFocusVisible(this);
             if (isSelected() || getModel().isPressed() || hover) {
                 // The header buttons' pressed and hover fills, so on reads like a held-down toolbar toggle.
-                g.setColor(isSelected() || getModel().isPressed() ? new JBColor(0xD3D7DF, 0x42454C) : new JBColor(0xE9ECF1, 0x303339));
+                g.setColor(isSelected() || getModel().isPressed() ? new JBColor(0xD3D7DF, 0x42454C) : new JBColor(0xE9ECF1, 0x393B40));
                 g.fillRoundRect(0, 0, getWidth(), getHeight(), JBUI.scale(6), JBUI.scale(6));
             }
             g.dispose(); super.paintComponent(graphics);
@@ -439,7 +439,7 @@ final class CellDetailsPanel extends JPanel {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             if (getModel().isRollover() || getModel().isPressed() || isFocusOwner() && DatabaseUi.isFocusVisible(this)) {
                 g.setColor(getModel().isPressed() ? new JBColor(0xD3D7DF, 0x42454C)
-                        : new JBColor(0xE9ECF1, 0x303339));
+                        : new JBColor(0xE9ECF1, 0x393B40));
                 g.fillRoundRect(0, 0, getWidth(), getHeight(), JBUI.scale(6), JBUI.scale(6));
             }
             g.dispose(); super.paintComponent(graphics);
