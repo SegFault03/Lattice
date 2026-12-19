@@ -57,6 +57,13 @@ real key and mouse events, then starts the same IDE profile again to check the r
 (12). Results go to `column-layout-results.txt` with a `columns-*.png` screenshot each. The pinned count is checked by
 hit-testing the scrolled grid. Not covered there: step 3's one-column refusal and font scale 2.0.
 
+Section 3.11 runs the same way with `-Plattice.ui.valueEditorsOnly=true` (on Windows: `LATTICE_UI_VALUE_EDITORS_ONLY=true`).
+It seeds a 6-row `CUSTOMERS` with a `JSON` domain column (HSQLDB reports it as `PUBLIC.JSON`), a text column holding
+JSON, PNG and gzip BLOBs and a CLOB over 1 Mi characters, then drives steps 1–6 with real key and mouse events,
+including the save and open dialogs (native on Windows). Saved files are compared with the database. Results go to
+`value-editors-results.txt` with a `values-*.png` screenshot each. Not covered there: the 8 and 16 byte hex rows on a
+panel resize, and font scale 2.0.
+
 ## 3. Manual checklist in a real IDE
 
 ### Setup

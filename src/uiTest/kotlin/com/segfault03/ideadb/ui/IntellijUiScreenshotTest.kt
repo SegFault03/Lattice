@@ -84,6 +84,8 @@ class IntellijUiScreenshotTest {
         val gridNavigationOnly = System.getProperty("ui.gridNavigation.only").toBoolean()
         val columnLayoutOnly = System.getProperty("ui.columnLayout.only").toBoolean()
         val columnLayoutResults = mutableListOf<String>()
+        val valueEditorsOnly = System.getProperty("ui.valueEditors.only").toBoolean()
+        val valueEditorResults = mutableListOf<String>()
         var columnLayoutSnapshot: ColumnLayoutSnapshot? = null
         val postgresPort = Integer.getInteger("ui.postgres.port", 0)
         val postgres = postgresPort > 0
@@ -230,6 +232,10 @@ class IntellijUiScreenshotTest {
         if (columnLayoutOnly) {
             check(jdbcFixture != null && !postgres && !h2) { "The focused column layout scenario owns its HSQLDB fixture; enable ui.review.enabled" }
             seedColumnLayoutFixture(jdbcFixture.jdbcUrl)
+        }
+        if (valueEditorsOnly) {
+            check(jdbcFixture != null && !postgres && !h2) { "The focused value editor scenario owns its HSQLDB fixture; enable ui.review.enabled" }
+            seedValueEditorFixture(jdbcFixture.jdbcUrl)
         }
         try {
         testContext.apply {
@@ -678,7 +684,7 @@ class IntellijUiScreenshotTest {
                 println("Source filter: no-match recovery, new source included by All, empty draft disabled, one type, multiple types, Cancel and All restored")
                 return@useDriverAndCloseIde
             }
-            if (cellDetailsOnly || gridNavigationOnly || columnLayoutOnly) {
+            if (cellDetailsOnly || gridNavigationOnly || columnLayoutOnly || valueEditorsOnly) {
                 // The full provider case owns driver discovery/download interactions.
                 // This case only needs a real connection for editing and recovery.
                 openConnectionMenu(pluginRoot, frame, "HSQLDB…")
@@ -1051,6 +1057,11 @@ class IntellijUiScreenshotTest {
             captureScreen(screenshotsDirectory.resolve("connected-explorer.png"))
             if (gridNavigationOnly) {
                 runGridNavigationScenario(frame, databaseTree, publicSchemaPath, screenshotsDirectory, displayBounds)
+                return@useDriverAndCloseIde
+            }
+            if (valueEditorsOnly) {
+                ValueEditorRun(this, frame, databaseTree, publicSchemaPath, screenshotsDirectory, projectDirectory,
+                    requireNotNull(jdbcFixture).jdbcUrl, valueEditorResults).run(displayBounds)
                 return@useDriverAndCloseIde
             }
             if (columnLayoutOnly) {
@@ -2077,6 +2088,16 @@ class IntellijUiScreenshotTest {
             })
             val failed = columnLayoutResults.filter { it.startsWith("FAIL") }
             check(failed.isEmpty()) { "${failed.size} column layout steps failed:\n" + failed.joinToString("\n") }
+        }
+        if (valueEditorsOnly) {
+            Files.writeString(screenshotsDirectory.resolve("value-editors-results.txt"), buildString {
+                appendLine("Focused real-IDE run: value editors (3.11)")
+                appendLine("IDE: ${System.getProperty("ui.ide.version")} (${System.getProperty("ui.ide.build")}); theme $themeId; UI scale ${System.getProperty("ui.scale", "1.0")}")
+                appendLine("OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")}; display ${displayBounds.width}x${displayBounds.height}")
+                valueEditorResults.forEach(::appendLine)
+            })
+            val failed = valueEditorResults.filter { it.startsWith("FAIL") }
+            check(failed.isEmpty()) { "${failed.size} value editor steps failed:\n" + failed.joinToString("\n") }
         }
         } finally { jdbcFixture?.close() }
         } finally { downloadFixture?.close() }
@@ -3650,6 +3671,346 @@ class IntellijUiScreenshotTest {
         }
     }
 
+    /** T1.11 fixture: a JSON domain column, a text column holding JSON, image and gzip BLOBs, multi-line and oversized CLOBs. */
+    private fun seedValueEditorFixture(jdbcUrl: String) {
+        java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+            conn.createStatement().use { statement ->
+                // HSQLDB reports the domain as PUBLIC.JSON, which the Cell tab treats as a JSON column (3.11 #2).
+                statement.execute("CREATE DOMAIN JSON AS VARCHAR(4000)")
+                statement.execute("CREATE TABLE CUSTOMERS (ID INT PRIMARY KEY, NAME VARCHAR(60) NOT NULL, PREFERENCES JSON, " +
+                    "SETTINGS VARCHAR(2000), AVATAR BLOB, ATTACHMENT BLOB, NOTES CLOB, HISTORY CLOB)")
+            }
+            val names = listOf("Amelia Brooks", "Liam Chen", "Sofia Patel", "Noah Williams", "Olivia Reyes", "Ethan Kim")
+            conn.prepareStatement("INSERT INTO CUSTOMERS VALUES (?, ?, ?, ?, ?, ?, ?, ?)").use { insert ->
+                names.forEachIndexed { index, name ->
+                    insert.setInt(1, 1001 + index)
+                    insert.setString(2, name)
+                    insert.setString(3, VALUE_PREFERENCES.replace("en-GB", listOf("en-GB", "es-MX", "pt-PT")[index % 3]))
+                    insert.setString(4, if (index == 0) VALUE_SETTINGS else null)
+                    if (index % 2 == 0) insert.setBytes(5, valueAvatar(index)) else insert.setNull(5, java.sql.Types.BLOB)
+                    if (index == 0) insert.setBytes(6, valueAttachment()) else insert.setNull(6, java.sql.Types.BLOB)
+                    insert.setString(7, if (index == 0) valueNotes() else null)
+                    insert.setString(8, if (index == 0) valueHistory() else null)
+                    insert.addBatch()
+                }
+                insert.executeBatch()
+            }
+        }
+    }
+
+    private fun valueAvatar(seed: Int): ByteArray {
+        val image = BufferedImage(96, 96, BufferedImage.TYPE_INT_ARGB)
+        val g = image.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.paint = java.awt.GradientPaint(0f, 0f, java.awt.Color(0xF0, 0x8A, 0x4B), 96f, 96f, java.awt.Color(0xB8 - seed * 10, 0x3C, 0x8C))
+        g.fillOval(4, 4, 88, 88)
+        g.dispose()
+        return java.io.ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
+    }
+
+    private fun valueAttachment(): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+        java.util.zip.GZIPOutputStream(out).use { it.write(valueNotes().toByteArray()) }
+    }.toByteArray()
+
+    private fun valueNotes() = (1..40).joinToString("\n") { "2026-${(it % 12 + 1).toString().padStart(2, '0')}-14 10:22  Note $it: follow-up none needed." }
+
+    /** Over the 1 Mi character load limit, so the Cell tab shows a read-only preview (3.11 #5). */
+    private fun valueHistory() = buildString {
+        var i = 0
+        while (length < 1_200_000) appendLine("{\"event\": \"page_view\", \"at\": \"2026-11-10T00:${(i % 60).toString().padStart(2, '0')}:00Z\", \"n\": ${i++}}")
+    }
+
+    /**
+     * Focused T1.11 run (`ui.valueEditors.only`): drives the Cell tab's views, JSON validation, Format and the file
+     * actions with real key and mouse events, following docs/testing/TABLE_EDITOR_TESTING.md 3.11. Each step is recorded
+     * as PASS, FAIL or NOT RUN with a screenshot in value-editors-results.txt.
+     */
+    private inner class ValueEditorRun(private val driver: Driver, private val frame: IdeaFrameUI, private val tree: JTreeUiComponent,
+                                       private val schemaPath: Array<String>, private val directory: Path,
+                                       private val projectDirectory: Path, private val jdbcUrl: String,
+                                       private val results: MutableList<String>) {
+        private val robot = Robot().apply { autoDelay = 30 }
+        private val windows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+        private lateinit var editor: UiComponent
+        private lateinit var grid: JTableUiComponent
+        private lateinit var details: UiComponent
+        private val columns = listOf("ID", "NAME", "PREFERENCES", "SETTINGS", "AVATAR", "ATTACHMENT", "NOTES", "HISTORY")
+
+        private fun step(id: String, title: String, block: () -> String) {
+            val outcome = runCatching(block)
+            val shot = "values-${id.replace('.', '-')}.png"
+            captureScreen(directory.resolve(shot))
+            val line = outcome.fold({ "PASS $id $title: $it" }, { "FAIL $id $title: ${it.message?.lineSequence()?.firstOrNull()}" }) + " [$shot]"
+            println(line)
+            results += line
+            // Escape would close the side panel, so a failed step only leaves edit mode.
+            if (outcome.isFailure) cancelEdit()
+        }
+
+        private fun keys(vararg codes: Int) {
+            codes.forEach(robot::keyPress)
+            codes.reversed().forEach(robot::keyRelease)
+            robot.waitForIdle()
+            Thread.sleep(150)
+        }
+
+        private fun click(point: Point) {
+            robot.mouseMove(point.x, point.y)
+            robot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+            robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+            robot.waitForIdle()
+            Thread.sleep(250)
+        }
+
+        private fun centre(component: UiComponent): Point = driver.withContext(OnDispatcher.EDT) {
+            val at = component.component.getLocationOnScreen()
+            Point(at.x + component.component.width / 2, at.y + component.component.height / 2)
+        }
+
+        /** The cell's centre on screen, scrolling the grid sideways first when the column is out of view. */
+        private fun cell(row: Int, column: String): Point {
+            driver.withContext(OnDispatcher.EDT) {
+                val table = cast(grid.component, LiveScrollingGrid::class)
+                table.scrollRectToVisible(table.getCellRect(row, columns.indexOf(column), false))
+            }
+            Thread.sleep(200)
+            return driver.withContext(OnDispatcher.EDT) {
+                val table = cast(grid.component, LiveScrollingGrid::class)
+                val rect = table.getCellRect(row, columns.indexOf(column), false)
+                val origin = table.getLocationOnScreen()
+                Point(origin.x + rect.x + rect.width / 2, origin.y + rect.y + rect.height / 2)
+            }
+        }
+
+        private fun select(row: Int, column: String) {
+            click(cell(row, column))
+            if (::details.isInitialized && !details.component.isShowing()) keys(KeyEvent.VK_ALT, KeyEvent.VK_ENTER)
+            waitUntil("Cell tab shows $column of row ${row + 1}", 10_000) {
+                !::details.isInitialized || details.hasSubtext("Row ${row + 1} · Column ${columns.indexOf(column) + 1}")
+            }
+        }
+
+        private fun showing(name: String): UiComponent? = details.xx { byAccessibleName(name) }.list().firstOrNull { it.component.isShowing() }
+
+        private fun pane(): UiComponent = requireNotNull(showing("Cell value")) { "the value pane is not showing" }
+
+        private fun paneText(): String = driver.withContext(OnDispatcher.EDT) { cast(pane().component, LiveValuePane::class).getText() }
+
+        private fun toggle(label: String): UiComponent = details.xx { byType(javax.swing.JToggleButton::class.java) }.list()
+            .firstOrNull { it.component.isShowing() && driver.cast(it.component, LiveButtonState::class).getText() == label }
+            ?: error("no '$label' view toggle")
+
+        private fun selected(label: String) = driver.withContext(OnDispatcher.EDT) { cast(toggle(label).component, LiveButtonState::class).isSelected() }
+
+        private fun foreground(offset: Int): Int = driver.withContext(OnDispatcher.EDT) {
+            val attributes = cast(pane().component, LiveValuePane::class).getStyledDocument().getCharacterElement(offset).getAttributes()
+            utility(LiveTextStyle::class).getForeground(attributes).getRGB()
+        }
+
+        /** The wrapped notices' whole text; painted lines break mid-sentence, so visible-text matching misses them. */
+        private fun notices(): List<String> = details.xx { byJavaClass("com.segfault03.ideadb.ui.WrappingLabel") }.list()
+            .filter { it.component.isShowing() }.map { driver.cast(it.component, LiveLabel::class).getText() }
+
+        private fun stageEnabled() = requireNotNull(showing("Stage this value; Commit saves it to the database")) { "no Stage change button" }.component.isEnabled()
+
+        private fun beginEdit() {
+            click(centre(requireNotNull(showing("Edit selected cell value")) { "no Edit value button" }))
+            waitUntil("Cell tab in edit mode", 5_000) { showing("Stage this value; Commit saves it to the database") != null }
+        }
+
+        private fun cancelEdit() {
+            if (!::details.isInitialized) return
+            showing("Cancel")?.let { click(centre(it)) }
+        }
+
+        /** Puts the caret after the first ",\n" and deletes that comma with a real Backspace. */
+        private fun deleteFirstComma(): Int {
+            click(centre(pane()))
+            val comma = paneText().indexOf(",\n")
+            check(comma > 0) { "no comma at a line end in the draft" }
+            driver.withContext(OnDispatcher.EDT) { cast(pane().component, LiveValuePane::class).setCaretPosition(comma + 1) }
+            keys(KeyEvent.VK_BACK_SPACE)
+            return comma
+        }
+
+        private fun dbBytes(column: String, id: Int): ByteArray = java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+            conn.prepareStatement("SELECT $column FROM CUSTOMERS WHERE ID = ?").use { query ->
+                query.setInt(1, id)
+                query.executeQuery().use { rs -> check(rs.next()); rs.getBytes(1) }
+            }
+        }
+
+        private fun dbText(column: String, id: Int): String = java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+            conn.prepareStatement("SELECT $column FROM CUSTOMERS WHERE ID = ?").use { query ->
+                query.setInt(1, id)
+                query.executeQuery().use { rs -> check(rs.next()); rs.getString(1) }
+            }
+        }
+
+        private fun nativePath(path: Path) {
+            Thread.sleep(1500) // the common dialog opens outside the IDE's event queue
+            pasteNativeFileChooserPath(path.toString())
+            Thread.sleep(300)
+            acceptNativeFileChooser()
+        }
+
+        /** Saves the inspected value through Save to File and returns the file written. */
+        private fun saveValue(target: Path, extension: String): Path {
+            Files.deleteIfExists(target)
+            click(centre(requireNotNull(showing("Save value to file")) { "no Save to File button" }))
+            var written = target
+            if (windows) nativePath(target)
+            else frame.x(DialogUiComponent::class.java) { byTitle("Save Value to File") }.waitFound().also { dialog ->
+                written = nameSaveTarget(dialog, target, extension, projectDirectory)
+                dialog.pressButton("OK")
+            }
+            waitUntil("${written.fileName} written", 30_000) { editor.hasSubtext("to ${written.fileName}") }
+            return written
+        }
+
+        private fun loadValue(source: Path) {
+            click(centre(requireNotNull(showing("Load value from file")) { "no Load from File button" }))
+            if (windows) nativePath(source)
+            else frame.x(DialogUiComponent::class.java) { byTitle("Load Value from File") }.waitFound().also { dialog ->
+                val field = dialog.xx(JTextFieldUI::class.java) { byType(javax.swing.JTextField::class.java) }.list().first { it.component.isShowing() }
+                field.text = source.toString()
+                Thread.sleep(1200) // the chooser selects the typed path after a short delay
+                dialog.pressButton("OK")
+            }
+        }
+
+        fun run(displayBounds: Rectangle) {
+            driver.withContext(OnDispatcher.EDT) {
+                cast(frame.component, Window::class).setBounds(16, 32, displayBounds.width - 32, displayBounds.height - 64)
+            }
+            expandExplorerPath(tree, schemaPath.joinToString(tree.fixture.separator()))
+            val tablePath = schemaPath + "Tables (1)" + "CUSTOMERS"
+            waitUntil("CUSTOMERS in the explorer", 30_000) { tree.pathExists(*tablePath) }
+            rightClickExplorerPath(tree, tablePath.joinToString(tree.fixture.separator()))
+            frame.x { byVisibleText("Open data editor") }.waitFound().click()
+            waitUntil("CUSTOMERS editor with 6 rows", 30_000) {
+                val found = frame.xx { byJavaClass("com.segfault03.ideadb.ui.TableDataEditorPanel") }.list().firstOrNull { it.component.isShowing() }
+                    ?.let { panel -> panel.xx(JTableUiComponent::class.java) { byJavaClass("com.segfault03.ideadb.ui.DatabaseTable") }.list()
+                        .firstOrNull { it.component.isShowing() }?.let { panel to it } }
+                if (found != null) { editor = found.first; grid = found.second }
+                found != null && runCatching { grid.rowCount() == 6 }.getOrDefault(false)
+            }
+            val files = Files.createDirectories(directory.resolve("value-files"))
+            driver.invokeAction("HideAllWindows") // room for the grid beside the side panel
+
+            step("3.11.1", "JSON view: indented and coloured; Text shows the stored text") {
+                click(cell(0, "PREFERENCES"))
+                keys(KeyEvent.VK_ALT, KeyEvent.VK_ENTER)
+                waitUntil("Cell tab open", 10_000) {
+                    editor.xx { byJavaClass("com.segfault03.ideadb.ui.CellDetailsPanel") }.list().firstOrNull { it.component.isShowing() }
+                        ?.also { details = it } != null
+                }
+                waitUntil("JSON summary", 10_000) { details.hasSubtext("JSON · ") }
+                check(selected("JSON")) { "JSON view not selected first" }
+                val text = paneText()
+                check(text.startsWith("{\n  \"newsletter\": true,")) { "not indented: ${text.take(40)}" }
+                val key = foreground(text.indexOf("\"newsletter\"") + 1)
+                val keyword = foreground(text.indexOf("true"))
+                val string = foreground(text.indexOf("\"en-GB\"") + 1)
+                val number = foreground(text.indexOf("3307"))
+                check(setOf(key, keyword, string, number).size == 4) { "key, keyword, string and number share colours: ${listOf(key, keyword, string, number).map(Integer::toHexString)}" }
+                click(centre(toggle("Text")))
+                waitUntil("Text view shows the stored text", 5_000) { paneText() == dbText("PREFERENCES", 1001) }
+                click(centre(toggle("JSON")))
+                "indented; key #${Integer.toHexString(key)}, keyword #${Integer.toHexString(keyword)}, string #${Integer.toHexString(string)}, number #${Integer.toHexString(number)}; Text equals the stored value"
+            }
+            step("3.11.2a", "JSON column: a broken draft is underlined, named and refused") {
+                select(0, "PREFERENCES")
+                beginEdit()
+                deleteFirstComma()
+                waitUntil("JSON problem shown", 5_000) { details.hasSubtext("Not valid JSON · line") }
+                check(details.hasSubtext("Fix it to stage.")) { "no 'Fix it to stage.'" }
+                check(!stageEnabled()) { "Stage change enabled for an invalid JSON column draft" }
+                captureScreen(directory.resolve("values-3-11-2a-invalid.png"))
+                keys(KeyEvent.VK_COMMA)
+                waitUntil("JSON problem cleared", 5_000) { !details.hasSubtext("Not valid JSON") }
+                // The restored draft equals the stored value, so change a number to have something to stage.
+                driver.withContext(OnDispatcher.EDT) { cast(pane().component, LiveValuePane::class).setCaretPosition(paneText().indexOf("3307") + 4) }
+                keys(KeyEvent.VK_1)
+                waitUntil("Stage change enabled for the valid edit", 5_000) { stageEnabled() }
+                cancelEdit()
+                "problem named, Stage change disabled, restored by typing the comma"
+            }
+            step("3.11.2b", "Text column: a broken JSON draft only warns; Format indents") {
+                select(0, "SETTINGS")
+                beginEdit()
+                deleteFirstComma()
+                waitUntil("JSON warning shown", 5_000) { details.hasSubtext("Not valid JSON · line") }
+                check(notices().any { "The column stores text, so it can still be staged." in it }) { "no text-column warning in ${notices()}" }
+                check(stageEnabled()) { "Stage change disabled for a text column" }
+                keys(KeyEvent.VK_COMMA)
+                driver.withContext(OnDispatcher.EDT) { cast(pane().component, JTextComponent::class).setText("{\"theme\":\"dark\",\"panels\":[1,2]}") }
+                click(centre(requireNotNull(showing("Format")) { "no Format button" }))
+                waitUntil("draft formatted", 5_000) { paneText().startsWith("{\n  \"theme\": \"dark\",") }
+                cancelEdit()
+                "warning shown with Stage change enabled; Format indented the draft"
+            }
+            step("3.11.3", "Image view, grid label, Hex remembered for the column") {
+                val label = tableCellText(grid, 0, columns.indexOf("AVATAR"))
+                check(label.startsWith("PNG · ")) { "grid shows '$label'" }
+                select(0, "AVATAR")
+                waitUntil("image summary", 5_000) { details.hasSubtext("PNG · 96 × 96") }
+                check(selected("Image") && showing("Image preview") != null) { "image preview not shown" }
+                click(centre(toggle("Hex")))
+                waitUntil("hex dump", 5_000) { paneText().startsWith("0000 8950 4E47") }
+                select(2, "AVATAR")
+                check(selected("Hex")) { "the next image opened in ${if (selected("Image")) "Image" else "another view"}" }
+                click(centre(toggle("Image")))
+                waitUntil("image preview again", 5_000) { showing("Image preview") != null }
+                "grid '$label'; summary PNG · 96 × 96; Hex held for row 3; Image restored"
+            }
+            step("3.11.4", "Non-image BLOB: Hex rows and Text with dots") {
+                select(0, "ATTACHMENT")
+                waitUntil("gzip summary", 5_000) { details.hasSubtext("gzip · ") }
+                check(selected("Hex")) { "Hex not the first view" }
+                val first = paneText().lineSequence().first()
+                check(first.startsWith("0000 1F8B 0800")) { "first row '$first'" }
+                val perRow = first.split(' ').drop(1).takeWhile { it.length == 4 && it.all { c -> c.isDigit() || c in 'A'..'F' } }.size * 2
+                check(perRow == 8 || perRow == 16) { "$perRow bytes a row" }
+                click(centre(toggle("Text")))
+                waitUntil("binary text", 5_000) { '\u00B7' in paneText() }
+                click(centre(toggle("Hex")))
+                "$perRow bytes a row at this panel width; Text shows control bytes as dots"
+            }
+            results += "NOT RUN 3.11.4b Panel resize between 8 and 16 bytes a row: the side panel width is not driven here"
+            step("3.11.5a", "Save to File writes the image") {
+                select(0, "AVATAR")
+                val written = saveValue(files.resolve("CUSTOMERS-AVATAR.png").toAbsolutePath(), "png")
+                check(Files.readAllBytes(written).contentEquals(dbBytes("AVATAR", 1001))) { "saved file differs from the database value" }
+                "${written.fileName} matches the database (${Files.size(written)} bytes)"
+            }
+            step("3.11.5b", "Save to File writes the whole truncated CLOB") {
+                select(0, "HISTORY")
+                waitUntil("truncated notice", 5_000) { details.hasSubtext("Showing the first") }
+                val written = saveValue(files.resolve("CUSTOMERS-HISTORY.txt").toAbsolutePath(), "txt")
+                val expected = dbText("HISTORY", 1001)
+                val saved = Files.readString(written)
+                check(saved == expected) { "saved ${saved.length} chars, database holds ${expected.length}" }
+                "${written.fileName} holds all ${expected.length} characters"
+            }
+            step("3.11.6", "Load from File stages a small image and refuses a large file") {
+                val small = files.resolve("load-avatar.png").toAbsolutePath().also { Files.write(it, valueAvatar(5)) }
+                val large = files.resolve("load-large.bin").toAbsolutePath().also { Files.write(it, ByteArray(2_500_000) { i -> (i * 31).toByte() }) }
+                select(1, "AVATAR")
+                loadValue(small)
+                waitUntil("file staged", 15_000) { editor.hasSubtext("Staged load-avatar.png") }
+                waitUntil("staged image previewed", 5_000) { showing("Image preview") != null }
+                captureScreen(directory.resolve("values-3-11-6-staged.png"))
+                loadValue(large)
+                waitUntil("large file refused", 15_000) { editor.hasSubtext("Values up to 2 MB can be loaded from a file.") }
+                click(cell(1, "NAME"))
+                keys(KeyEvent.VK_CONTROL, KeyEvent.VK_Z)
+                "staged ${Files.size(small)} bytes with a preview; ${Files.size(large)} bytes refused; undone"
+            }
+            results += "NOT RUN 3.11.7 font scale 2.0: the harness scales components, not fonts; dark runs with -Theme ExperimentalDark"
+        }
+    }
+
     /** The layout at the end of the first IDE run, checked again after the restart (3.10 #8). */
     private data class ColumnLayoutSnapshot(val table: String, val shown: List<String>, val hidden: Set<String>, val pinned: Int,
                                             val widths: Map<String, Int>)
@@ -4691,6 +5052,23 @@ interface LiveSourceChoice {
     fun isSelected(): Boolean
 }
 
+@Remote("javax.swing.JTextPane")
+interface LiveValuePane {
+    fun getText(): String
+    fun setCaretPosition(position: Int)
+    fun getStyledDocument(): LiveStyledDocument
+}
+
+@Remote("javax.swing.JTable")
+interface LiveScrollingGrid {
+    fun getCellRect(row: Int, column: Int, includeSpacing: Boolean): Rectangle
+    fun scrollRectToVisible(rect: Rectangle)
+    fun getLocationOnScreen(): Point
+}
+
+@Remote("javax.swing.AbstractButton")
+interface LiveButtonState { fun getText(): String; fun isSelected(): Boolean }
+
 @Remote("javax.swing.text.JTextComponent")
 interface LiveTextComponent { fun getText(): String; fun getCaretPosition(): Int }
 
@@ -4721,3 +5099,9 @@ interface LiveEditorField {
     fun getWidth(): Int
     fun getScrollOffset(): Int
 }
+
+/** Compact JSON as an application stores it: a key, keywords, strings, nested objects and a number (3.11 #1). */
+private const val VALUE_PREFERENCES = "{\"newsletter\":true,\"locale\":\"en-GB\",\"theme\":\"light\",\"notifications\":{\"email\":true," +
+    "\"sms\":false,\"push\":{\"orders\":true,\"marketing\":false}},\"shipping\":{\"default_address_id\":3307," +
+    "\"instructions\":\"Leave with the concierge\"},\"tags\":[\"wholesale\",\"early-access\"],\"referrer\":null}"
+private const val VALUE_SETTINGS = "{\"layout\":\"compact\",\"columns\":[\"name\",\"email\",\"status\"],\"page_size\":100}"

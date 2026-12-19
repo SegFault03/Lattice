@@ -805,7 +805,10 @@ final class CellDetailsPanel extends JPanel {
     }
     private boolean jsonColumn() {
         String type = cell == null || cell.column() == null ? null : cell.column().getTypeName();
-        return type != null && (type.equalsIgnoreCase("JSON") || type.equalsIgnoreCase("JSONB"));
+        if (type == null) return false;
+        // A domain or user type named JSON comes schema-qualified from some drivers (HSQLDB reports PUBLIC.JSON).
+        String name = type.substring(type.lastIndexOf('.') + 1).replace("\"", "");
+        return name.equalsIgnoreCase("JSON") || name.equalsIgnoreCase("JSONB");
     }
     private void renderValue() {
         valueScroll.setVisible(!columnMode); valueArea.setEditable(editing);

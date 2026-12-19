@@ -84,6 +84,7 @@ class ScriptLayoutTests(unittest.TestCase):
             ('LATTICE_UI_SQL_SCRIPT_ONLY', 'sqlScriptOnly'),
             ('LATTICE_UI_GRID_NAVIGATION_ONLY', 'gridNavigationOnly'),
             ('LATTICE_UI_COLUMN_LAYOUT_ONLY', 'columnLayoutOnly'),
+            ('LATTICE_UI_VALUE_EDITORS_ONLY', 'valueEditorsOnly'),
         ):
             with self.subTest(variable=variable):
                 self.assertIn(f'$env:{variable} -eq \'true\'', capture)
