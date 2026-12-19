@@ -72,7 +72,8 @@ final class RowGutter extends JBTable {
         label.setBorder(JBUI.Borders.empty(0, 6, 0, 10));
         label.setFont(grid.getFont());
         label.setBackground(whole ? grid.getSelectionBackground() : grid.getTableHeader().getBackground());
-        label.setForeground(whole ? grid.getSelectionForeground() : UIManager.getColor("Label.disabledForeground"));
+        // Secondary text, not the disabled colour, which nearly vanishes on the dark header background.
+        label.setForeground(whole ? grid.getSelectionForeground() : DatabaseUi.SECONDARY_TEXT);
         if (rows.grid().isDeleted(modelRow)) label.setFont(label.getFont().deriveFont(Map.of(TextAttribute.STRIKETHROUGH, TextAttribute.STRIKETHROUGH_ON)));
         return label;
     }

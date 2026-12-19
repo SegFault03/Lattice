@@ -39,23 +39,41 @@ public final class DatabaseActionToolbar {
     static final class ControlAction extends DumbAwareAction implements CustomComponentAction {
         private final JComponent source;
         private final String label;
+        // A copy of the control's state, taken on the EDT whenever it changes, so updates can run in the background.
+        private volatile boolean enabled;
+        private volatile String description;
+        private volatile Icon icon;
+        private volatile Icon disabledIcon;
 
         ControlAction(JComponent source, String label) {
             super(source instanceof JButton button ? button.getText() : label, source.getToolTipText(),
                     source instanceof JButton button ? button.getIcon() : null);
             this.source = source;
             this.label = label;
+            snapshot();
+            source.addPropertyChangeListener(event -> {
+                switch (event.getPropertyName()) {
+                    case "enabled", "ToolTipText", "icon", "disabledIcon" -> snapshot();
+                    default -> { }
+                }
+            });
         }
 
-        @Override public ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
+        private void snapshot() {
+            enabled = source.isEnabled();
+            description = source.getToolTipText();
+            if (source instanceof JButton button) { icon = button.getIcon(); disabledIcon = button.getDisabledIcon(); }
+        }
+
+        @Override public ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
         @Override public void update(AnActionEvent event) { updatePresentation(event.getPresentation()); }
 
         void updatePresentation(Presentation presentation) {
-            presentation.setEnabled(source.isEnabled());
-            presentation.setDescription(source.getToolTipText());
-            if (source instanceof JButton button) {
-                presentation.setIcon(button.getIcon());
-                presentation.setDisabledIcon(button.getDisabledIcon());
+            presentation.setEnabled(enabled);
+            presentation.setDescription(description);
+            if (source instanceof JButton) {
+                presentation.setIcon(icon);
+                presentation.setDisabledIcon(disabledIcon);
             }
         }
         @Override public void actionPerformed(AnActionEvent event) {

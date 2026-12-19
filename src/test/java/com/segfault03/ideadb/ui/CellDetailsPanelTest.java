@@ -400,7 +400,7 @@ class CellDetailsPanelTest {
     @Test void buttonAndTabTextHonorComponentAntialiasingAtDesktopScales() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             CellDetailsPanel panel = new CellDetailsPanel(new RecordingActions());
-            for (String name : new String[]{"edit", "apply", "cancel", "useDefault", "formattedTab", "rawTab", "wrap"}) {
+            for (String name : new String[]{"edit", "apply", "cancel", "useDefault", "formattedTab", "rawTab"}) {
                 AbstractButton button = field(panel, name, AbstractButton.class);
                 button.putClientProperty(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 for (boolean enabled : new boolean[]{true, false}) {

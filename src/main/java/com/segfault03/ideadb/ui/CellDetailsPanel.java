@@ -73,7 +73,7 @@ final class CellDetailsPanel extends JPanel {
     private final HeaderIconButton close = new HeaderIconButton(AllIcons.Actions.CloseDarkGrey);
     private final JToggleButton formattedTab = new PresentationToggle("Formatted");
     private final JToggleButton rawTab = new PresentationToggle("Raw");
-    private final JToggleButton wrap = new PresentationToggle("Wrap");
+    private final JToggleButton wrap = new WrapToggle();
     /** The Wrap choice; kept apart from the pane, which never wraps the image or hex views. */
     private boolean wrapLines = true;
     private final JButton edit = new InspectorButton("Edit value", AllIcons.Actions.Edit, ButtonStyle.SECONDARY);
@@ -391,6 +391,37 @@ final class CellDetailsPanel extends JPanel {
     }
 
     /** Paint only the neutral surface; the IDE supplies the standard action glyphs. */
+    /**
+     * Soft wrap as the IDE editor shows it: an icon toggle beside Save and Load, filled while on, so it never reads as
+     * one of the view tabs.
+     */
+    private static final class WrapToggle extends JToggleButton {
+        WrapToggle() {
+            super(AllIcons.Actions.ToggleSoftWrap); setRolloverEnabled(true); setFocusable(true);
+            DatabaseUi.installFocusVisibility(this);
+            getAccessibleContext().setAccessibleName("Wrap long lines");
+            getModel().addChangeListener(e -> repaint());
+        }
+        @Override public void updateUI() {
+            setUI(new javax.swing.plaf.basic.BasicToggleButtonUI()); setOpaque(false); setContentAreaFilled(false); setBorderPainted(false);
+            DatabaseUi.configureActionSizing(this);
+        }
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            boolean hover = getModel().isRollover() || isFocusOwner() && DatabaseUi.isFocusVisible(this);
+            if (isSelected() || getModel().isPressed() || hover) {
+                // The header buttons' pressed and hover fills, so on reads like a held-down toolbar toggle.
+                g.setColor(isSelected() || getModel().isPressed() ? new JBColor(0xD3D7DF, 0x42454C) : new JBColor(0xE9ECF1, 0x303339));
+                g.fillRoundRect(0, 0, getWidth(), getHeight(), JBUI.scale(6), JBUI.scale(6));
+            }
+            g.dispose(); super.paintComponent(graphics);
+        }
+        @Override public Dimension getPreferredSize() { return DatabaseUi.actionPreferredSize(this); }
+        @Override public Dimension getMinimumSize() { return getPreferredSize(); }
+        @Override public Dimension getMaximumSize() { return getPreferredSize(); }
+    }
+
     private static final class HeaderIconButton extends JButton {
         HeaderIconButton(Icon icon) {
             super(icon); setOpaque(false); setContentAreaFilled(false); setBorderPainted(false);
@@ -456,12 +487,12 @@ final class CellDetailsPanel extends JPanel {
         identity.setForeground(DatabaseUi.SECONDARY_TEXT);
         summary.setForeground(DatabaseUi.SECONDARY_TEXT);
         tabs.setOpaque(false);
-        styleTextToggle(formattedTab); styleTextToggle(rawTab); styleTextToggle(wrap);
+        styleTextToggle(formattedTab); styleTextToggle(rawTab);
         ButtonGroup presentation = new ButtonGroup(); presentation.add(formattedTab); presentation.add(rawTab);
         wrap.setToolTipText("Wrap long lines");
         formattedTab.addActionListener(e -> chooseView(false));
         rawTab.addActionListener(e -> chooseView(true));
-        wrap.addActionListener(e -> { wrapLines = wrap.isSelected(); valueArea.setLineWrap(wrapLines); refreshTextToggle(wrap); });
+        wrap.addActionListener(e -> { wrapLines = wrap.isSelected(); valueArea.setLineWrap(wrapLines); });
         saveFile.addActionListener(e -> { if (cell != null) actions.saveToFile(cell); });
         loadFile.setToolTipText("Load from File… · stages the file's bytes as this value");
         loadFile.getAccessibleContext().setAccessibleName("Load value from file");
@@ -898,7 +929,7 @@ final class CellDetailsPanel extends JPanel {
     private void updateTabs() {
         formattedTab.setSelected(!editing && !rawMode); rawTab.setSelected(editing || rawMode);
         wrap.setSelected(wrapLines);
-        refreshTextToggle(formattedTab); refreshTextToggle(rawTab); refreshTextToggle(wrap);
+        refreshTextToggle(formattedTab); refreshTextToggle(rawTab);
     }
     private void updateValueTools() {
         boolean structured = cell != null && structuredValue;
@@ -1007,7 +1038,7 @@ final class CellDetailsPanel extends JPanel {
         formattedTab.setEnabled(!editing); rawTab.setEnabled(!editing);
         apply.setVisible(editing && !columnMode); cancel.setVisible(editing && !columnMode);
         editTable.setEnabled(!busy && (cell != null && !cell.view() || column != null && !column.view()));
-        refreshTextToggle(formattedTab); refreshTextToggle(rawTab); refreshTextToggle(wrap);
+        refreshTextToggle(formattedTab); refreshTextToggle(rawTab);
         updateValueTools();
         if (editing) summary.setText(hasDraftChange() ? switch (draftKind) {
             case TEXT -> valueSummary(valueArea.getText());
@@ -1064,7 +1095,7 @@ final class CellDetailsPanel extends JPanel {
             tableNoteLabel.setFont(labelFont); footerLabel.setFont(labelFont); validation.setFont(labelFont);
             valueArea.setFont(DatabaseUi.codeFont(labelFont.getSize2D()));
         }
-        if (buttonFont != null) for (AbstractButton button : new AbstractButton[]{formattedTab, rawTab, wrap, edit, copy, setNull, useDefault, revert, apply, cancel, format, editTable}) {
+        if (buttonFont != null) for (AbstractButton button : new AbstractButton[]{formattedTab, rawTab, edit, copy, setNull, useDefault, revert, apply, cancel, format, editTable}) {
             button.setOpaque(false); button.setForeground(JBColor.foreground());
             button.setFont(buttonFont);
             if (!(button instanceof InspectorButton) && !(button instanceof PresentationToggle)) {
@@ -1083,7 +1114,7 @@ final class CellDetailsPanel extends JPanel {
         tableNoteLabel.setForeground(new JBColor(0x667185, 0xAAB3C1));
         copy.setForeground(JBColor.foreground());
         cancel.setForeground(JBColor.foreground());
-        refreshTextToggle(formattedTab); refreshTextToggle(rawTab); refreshTextToggle(wrap);
+        refreshTextToggle(formattedTab); refreshTextToggle(rawTab);
         resizeContentBlocks();
         revalidate(); repaint();
     }
