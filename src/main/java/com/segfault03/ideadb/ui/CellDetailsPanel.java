@@ -519,6 +519,7 @@ final class CellDetailsPanel extends JPanel {
         valueBlock.setBorder(JBUI.Borders.emptyBottom(8));
         valueBlock.add(actionGroup, BorderLayout.SOUTH);
         validation.setVisible(false);
+        validation.setBorder(JBUI.Borders.emptyBottom(8)); // keeps the notice off the action buttons
         JPanel valueAndFeedback = new JPanel(new WidthAwareBorderLayout(0, JBUI.scale(8)));
         valueAndFeedback.setOpaque(false);
         valueAndFeedback.add(valueCard, BorderLayout.CENTER);
