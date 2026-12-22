@@ -1,5 +1,6 @@
 package com.segfault03.ideadb.sql.lang;
 
+import com.intellij.lexer.DelegateLexer;
 import com.intellij.lexer.Lexer;
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
@@ -7,6 +8,7 @@ import com.intellij.openapi.fileTypes.SyntaxHighlighterBase;
 import com.intellij.psi.tree.IElementType;
 import com.segfault03.ideadb.sql.dialect.SqlDialectProfile;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import static com.intellij.openapi.editor.colors.TextAttributesKey.createTextAttributesKey;
 
@@ -33,7 +35,21 @@ public final class LatticeSqlSyntaxHighlighter extends SyntaxHighlighterBase {
 
     public @NotNull SqlDialectProfile profile() { return profile; }
 
-    @Override public @NotNull Lexer getHighlightingLexer() { return new LatticeSqlLexer(profile); }
+    @Override public @NotNull Lexer getHighlightingLexer() {
+        return new DelegateLexer(new LatticeSqlLexer(profile)) {
+            @Override public @Nullable IElementType getTokenType() {
+                IElementType type = super.getTokenType();
+                if (type != LatticeSqlTokens.PUNCTUATION) return type;
+                return switch (getBufferSequence().charAt(getTokenStart())) {
+                    case '(' -> LatticeSqlTokens.LEFT_PARENTHESIS;
+                    case ')' -> LatticeSqlTokens.RIGHT_PARENTHESIS;
+                    case '[' -> LatticeSqlTokens.LEFT_BRACKET;
+                    case ']' -> LatticeSqlTokens.RIGHT_BRACKET;
+                    default -> type;
+                };
+            }
+        };
+    }
 
     @Override public TextAttributesKey @NotNull [] getTokenHighlights(IElementType type) {
         if (!colored) return TextAttributesKey.EMPTY_ARRAY;

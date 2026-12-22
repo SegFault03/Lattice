@@ -20,6 +20,12 @@ public final class LatticeSqlTokens {
     public static final IElementType OPERATOR = token("OPERATOR");
     public static final IElementType PUNCTUATION = token("PUNCTUATION");
 
+    /** Brackets, told apart only in editors, which match them by type; everything else sees {@link #PUNCTUATION}. */
+    public static final IElementType LEFT_PARENTHESIS = token("LEFT_PARENTHESIS");
+    public static final IElementType RIGHT_PARENTHESIS = token("RIGHT_PARENTHESIS");
+    public static final IElementType LEFT_BRACKET = token("LEFT_BRACKET");
+    public static final IElementType RIGHT_BRACKET = token("RIGHT_BRACKET");
+
     public static final TokenSet COMMENTS = TokenSet.create(LINE_COMMENT, BLOCK_COMMENT);
     public static final TokenSet STRINGS = TokenSet.create(STRING);
     public static final TokenSet NAMES = TokenSet.create(IDENTIFIER, QUOTED_IDENTIFIER);

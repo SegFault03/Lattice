@@ -82,6 +82,8 @@
         <lang.parserDefinition language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlParserDefinition"/>
         <lang.syntaxHighlighterFactory language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlSyntaxHighlighterFactory"/>
         <lang.commenter language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlCommenter"/>
+        <lang.braceMatcher language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlBraceMatcher"/>
+        <lang.quoteHandler language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlQuoteHandler"/>
         <annotator language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.SqlSemanticAnnotator"/>
         <completion.contributor language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.completion.LatticeSqlCompletionContributor"/>
         <intentionAction>
