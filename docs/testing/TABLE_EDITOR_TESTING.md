@@ -42,14 +42,14 @@ checklist covers those.
 Real-IDE captures of the grid run with `-Plattice.ui.review=true -Plattice.ui.cellDetailsOnly=true` through
 `scripts/linux/capture-intellij-ui.sh` (header sort, row gutter, bulk delete marks, Revert).
 
-Sections 3.8 (steps 1–7), 3.9 and 3.12 (steps 1–6) run in a real IDE with real key and mouse events through a focused scenario,
+Sections 3.8 (steps 1–7), 3.9 and 3.12 (steps 1–7) run in a real IDE with real key and mouse events through a focused scenario,
 `-Plattice.ui.review=true -Plattice.ui.gridNavigationOnly=true` (on Windows: `LATTICE_UI_GRID_NAVIGATION_ONLY=true`
 with `scripts/windows/capture-intellij-ui.ps1 -Review`). It seeds `CUSTOMERS` and `ORDERS` in the harness's own
 HSQLDB fixture, takes over the desktop's mouse, keyboard and clipboard for a few minutes, and writes one PASS, FAIL
 or NOT RUN line per step to `grid-navigation-results.txt` with a `grid-*.png` screenshot each in the output
 directory. 3.9's long-value step checks that a 26-digit sum stays fully visible with the editor at full, 1000 px and
 800 px widths. Where another program holds Ctrl+Shift+C as a global hotkey (the C never arrives), set
-`LATTICE_UI_INJECT_COPY_KEY=true`: 3.9 #4, #5 and #11 then post the key into the IDE's event queue, which still
+`LATTICE_UI_INJECT_RESERVED_KEYS=true`: 3.9 #4, #5 and #11 then post the key into the IDE's event queue, which still
 exercises the keymap and Lattice's dispatcher but not the OS keystroke. Not covered there: 3.8 #8 (another keymap), font scale 2.0 and macOS Cmd+Click.
 
 Section 3.10 runs the same way with `-Plattice.ui.columnLayoutOnly=true` (on Windows: `LATTICE_UI_COLUMN_LAYOUT_ONLY=true`).

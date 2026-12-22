@@ -224,7 +224,36 @@ class IntellijUiScreenshotTest {
             // In a source root: the IDE runs no highlighting passes, cards included, on Java files outside one.
             Files.createDirectories(projectDirectory.resolve(SQL_CARDS_FILE).parent)
             projectDirectory.resolve(SQL_CARDS_FILE).writeText(SQL_CARDS_TEXT)
+            // With a project JDK java.sql resolves, and the IDE's own SQL support then claims the same strings as Lattice.
+            val jdkHome = System.getProperty("java.home").replace('\\', '/')
+            projectDirectory.resolve("pom.xml").let { pom ->
+                pom.writeText(Files.readString(pom).replace("<properties>", "<properties><maven.compiler.release>21</maven.compiler.release>"))
+            }
+            projectDirectory.resolve(".idea/misc.xml").writeText("""
+                <project version="4">
+                  <component name="ProjectRootManager" version="2" languageLevel="JDK_21" project-jdk-name="lattice-ui-21" project-jdk-type="JavaSDK"/>
+                </project>
+            """.trimIndent())
+            testContext.paths.configDir.resolve("options/jdk.table.xml").writeText("""
+                <application><component name="ProjectJdkTable"><jdk version="2">
+                  <name value="lattice-ui-21"/><type value="JavaSDK"/><version value="java version &quot;21&quot;"/>
+                  <homePath value="$jdkHome"/>
+                  <roots>
+                    <annotationsPath><root type="composite"/></annotationsPath>
+                    <classPath><root type="composite">
+                      <root url="jrt://$jdkHome!/java.base" type="simple"/>
+                      <root url="jrt://$jdkHome!/java.logging" type="simple"/>
+                      <root url="jrt://$jdkHome!/java.sql" type="simple"/>
+                    </root></classPath>
+                    <javadocPath><root type="composite"/></javadocPath>
+                    <sourcePath><root type="composite"/></sourcePath>
+                  </roots>
+                  <additional/>
+                </jdk></component></application>
+            """.trimIndent())
         }
+        // The profile is kept between runs; the other scenarios run without a JDK.
+        if (!sqlEditorOnly) Files.deleteIfExists(testContext.paths.configDir.resolve("options/jdk.table.xml"))
         if (gridNavigationOnly) {
             check(jdbcFixture != null && !postgres && !h2) { "The focused grid navigation scenario owns its HSQLDB fixture; enable ui.review.enabled" }
             seedGridNavigationFixture(jdbcFixture.jdbcUrl)
@@ -1056,7 +1085,8 @@ class IntellijUiScreenshotTest {
             }
             captureScreen(screenshotsDirectory.resolve("connected-explorer.png"))
             if (gridNavigationOnly) {
-                runGridNavigationScenario(frame, databaseTree, publicSchemaPath, screenshotsDirectory, displayBounds)
+                runGridNavigationScenario(frame, databaseTree, publicSchemaPath, screenshotsDirectory, displayBounds,
+                    requireNotNull(jdbcFixture).jdbcUrl)
                 return@useDriverAndCloseIde
             }
             if (valueEditorsOnly) {
@@ -2658,7 +2688,7 @@ class IntellijUiScreenshotTest {
         }
         captureScreen(directory.resolve("sql-editor-send-to-console.png"))
         consoleText.click()
-        press(KeyEvent.VK_L, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)
+        pressReservedKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_L)
         waitUntil("the console's SQL reformatted") { textOf(consoleText) == SQL_EDITOR_QUERY_FORMATTED.removeSuffix(";") }
         captureScreen(directory.resolve("sql-editor-console-reformatted.png"))
 
@@ -2744,7 +2774,7 @@ class IntellijUiScreenshotTest {
         // Reformat Code lays the statements out, and one Undo brings the file back.
         fun document() = requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getDocument().getText()
         editor.click()
-        press(KeyEvent.VK_L, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)
+        pressReservedKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_L)
         waitUntil("the file reformatted") { document() == SQL_EDITOR_TEXT.replace(SQL_EDITOR_QUERY, SQL_EDITOR_QUERY_FORMATTED) }
         captureScreen(directory.resolve("sql-editor-reformatted.png"))
         press(KeyEvent.VK_Z, KeyEvent.VK_CONTROL)
@@ -2761,7 +2791,7 @@ class IntellijUiScreenshotTest {
         press(KeyEvent.VK_QUOTE)
         press(KeyEvent.VK_0, KeyEvent.VK_SHIFT)
         waitUntil("the closing quote and parenthesis typed over") { document() == "$SQL_EDITOR_TEXT('a')" }
-        press(KeyEvent.VK_M, KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT)
+        pressReservedKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_M)
         Thread.sleep(1_000)
         captureScreen(directory.resolve("sql-editor-brace-match.png"))
         press(KeyEvent.VK_1)
@@ -2773,6 +2803,32 @@ class IntellijUiScreenshotTest {
         codes.forEach(robot::keyPress)
         codes.reversed().forEach(robot::keyRelease)
         robot.waitForIdle()
+    }
+
+    /**
+     * Presses keys that other applications tend to reserve as global hotkeys, so that they never reach the IDE.
+     * With LATTICE_UI_INJECT_RESERVED_KEYS=true they are posted into the IDE's event queue instead of pressed; the keymap
+     * and dispatchers still see them.
+     */
+    private fun Driver.pressReservedKeys(vararg codes: Int) {
+        if (System.getenv("LATTICE_UI_INJECT_RESERVED_KEYS") != "true") return pressKeys(*codes)
+        val mask = codes.dropLast(1).fold(0) { mask, code ->
+            mask or when (code) {
+                KeyEvent.VK_CONTROL -> InputEvent.CTRL_DOWN_MASK
+                KeyEvent.VK_SHIFT -> InputEvent.SHIFT_DOWN_MASK
+                KeyEvent.VK_ALT -> InputEvent.ALT_DOWN_MASK
+                else -> error("Not a modifier: $code")
+            }
+        }
+        withContext(OnDispatcher.EDT) {
+            val owner = utility(LiveFocusManagers::class).getCurrentKeyboardFocusManager().getFocusOwner()
+                ?: error("No focus owner for the injected key")
+            val queue = utility(LiveToolkits::class).getDefaultToolkit().getSystemEventQueue()
+            listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED).forEach { id ->
+                queue.postEvent(new(LiveKeyEvent::class, owner, id, System.currentTimeMillis(), mask, codes.last(), KeyEvent.CHAR_UNDEFINED))
+            }
+        }
+        Thread.sleep(300)
     }
 
     /** SQL cards in a Java file: painted behind both strings, and a hover toolbar whose Run and Roll Back follows the statement kind. */
@@ -2875,7 +2931,7 @@ class IntellijUiScreenshotTest {
         withContext(OnDispatcher.EDT) {
             requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getCaretModel().moveToOffset(document().indexOf("'shipped'"))
         }
-        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_L)
+        pressReservedKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_L)
         waitUntil("the text block's SQL formatted") { document() == formatted }
         captureScreen(directory.resolve("sql-cards-formatted.png"))
 
@@ -3296,7 +3352,7 @@ class IntellijUiScreenshotTest {
      * FAIL with a screenshot in grid-navigation-results.txt; the run fails at the end if any step failed.
      */
     private fun Driver.runGridNavigationScenario(frame: IdeaFrameUI, tree: JTreeUiComponent, schemaPath: Array<String>,
-                                                 directory: Path, displayBounds: Rectangle) {
+                                                 directory: Path, displayBounds: Rectangle, jdbcUrl: String) {
         val results = mutableListOf<String>()
         val robot = Robot().apply { autoDelay = 40 }
         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
@@ -3315,22 +3371,7 @@ class IntellijUiScreenshotTest {
             codes.reversed().forEach(robot::keyRelease)
             robot.waitForIdle()
         }
-        // LATTICE_UI_INJECT_COPY_KEY=true posts Ctrl+Shift+C into the IDE's event queue instead of pressing it, for
-        // machines where another process holds it as a global hotkey; the keymap and dispatchers still see it.
-        val injectCopyKey = System.getenv("LATTICE_UI_INJECT_COPY_KEY") == "true"
-        fun copyKey() {
-            if (!injectCopyKey) return keys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
-            withContext(OnDispatcher.EDT) {
-                val owner = utility(LiveFocusManagers::class).getCurrentKeyboardFocusManager().getFocusOwner()
-                    ?: error("No focus owner for the injected key")
-                val queue = utility(LiveToolkits::class).getDefaultToolkit().getSystemEventQueue()
-                val mask = InputEvent.CTRL_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK
-                listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED).forEach { id ->
-                    queue.postEvent(new(LiveKeyEvent::class, owner, id, System.currentTimeMillis(), mask, KeyEvent.VK_C, KeyEvent.CHAR_UNDEFINED))
-                }
-            }
-            Thread.sleep(300)
-        }
+        fun copyKey() = pressReservedKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_C)
         fun click(point: Point, vararg modifiers: Int) {
             modifiers.forEach(robot::keyPress)
             robot.mouseMove(point.x, point.y)
@@ -3805,6 +3846,61 @@ class IntellijUiScreenshotTest {
             captureScreen(directory.resolve("grid-3-12-6-tooltip.png"), 100)
             revert(ordersEditor)
             "see the menu and tooltip screenshots"
+        }
+        step("3.12.4b", "Ctrl+Alt+Down and Ctrl+Alt+Up load the next and previous pages") {
+            // Committed behind the editor's back, so the table spans two pages of 100.
+            java.sql.DriverManager.getConnection(jdbcUrl, "SA", "").use { conn ->
+                conn.createStatement().use { statement ->
+                    repeat(100) { statement.execute("INSERT INTO ORDERS VALUES (${6001 + it}, 1001, 1.00, 'extra', 1)") }
+                }
+            }
+            reopenOrders()
+            val id = column(orders, "ID")
+            fun firstId() = tableCellText(orders, 0, id)
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_F5)
+            waitUntil("a full first page", 8_000) { orders.rowCount() == 100 && firstId() == "5001" }
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_DOWN)
+            waitUntil("the second page", 8_000) { orders.rowCount() == 20 && firstId() == "6081" }
+            captureScreen(directory.resolve("grid-3-12-4-page-2.png"))
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_UP)
+            waitUntil("the first page again", 8_000) { orders.rowCount() == 100 && firstId() == "5001" }
+            "page 2 started at 6081, page 1 at 5001"
+        }
+        val keymaps = utility(LiveKeymapManager::class).getInstanceEx()
+        val originalKeymap = keymaps.getActiveKeymap()
+        step("3.12.7", "Commit follows a shortcut changed in the keymap", cleanup = {
+            withContext(OnDispatcher.EDT) { keymaps.setActiveKeymap(originalKeymap) }
+            revert(ordersEditor)
+        }) {
+            // A derived keymap that is never registered, so the test profile does not keep it.
+            withContext(OnDispatcher.EDT) {
+                val keymap = originalKeymap.deriveKeymap("Lattice rebound")
+                keymap.removeAllActionShortcuts(COMMIT_ACTION)
+                keymap.addShortcut(COMMIT_ACTION, utility(LiveKeyboardShortcut::class).fromString("control alt shift J"))
+                keymaps.setActiveKeymap(keymap)
+            }
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            waitCommit(ordersEditor, "Commit 1")
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+            Thread.sleep(1_500)
+            check(frame.xx(DialogUiComponent::class.java) { byTitle("Commit changes") }.list().isEmpty() && commitText(ordersEditor) == "Commit 1") {
+                "Ctrl+Enter still commits"
+            }
+            val commit = ordersEditor.x { byAccessibleName("Commit") }.waitFound().component
+            val at = commit.getLocationOnScreen()
+            robot.mouseMove(at.x + commit.width / 2, at.y + commit.height / 2)
+            robot.mouseMove(at.x + commit.width / 2 + 2, at.y + commit.height / 2)
+            Thread.sleep(1_800)
+            captureScreen(directory.resolve("grid-3-12-7-tooltip.png"), 100)
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_SHIFT, KeyEvent.VK_J)
+            val confirm = frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound(10.seconds)
+            confirm.pressButton("Delete 1 row")
+            waitUntil("the rebound key committed", 10_000) { ordersEditor.hasSubtext("Changes committed") }
+            "Ctrl+Enter left the change pending; Ctrl+Alt+Shift+J committed it"
         }
         results += "NOT RUN 3.8.8 Alternate keymap: the harness runs the default keymap only"
 
@@ -5202,6 +5298,25 @@ interface LiveTableEditor {
     fun getSelectedColumnCount(): Int
     fun getCursor(): LiveCursor
 }
+
+private const val COMMIT_ACTION = "com.segfault03.lattice.table.commit"
+
+@Remote("com.intellij.openapi.keymap.ex.KeymapManagerEx")
+interface LiveKeymapManager {
+    fun getInstanceEx(): LiveKeymapManager
+    fun getActiveKeymap(): LiveKeymap
+    fun setActiveKeymap(keymap: LiveKeymap)
+}
+
+@Remote("com.intellij.openapi.keymap.Keymap")
+interface LiveKeymap {
+    fun deriveKeymap(name: String): LiveKeymap
+    fun removeAllActionShortcuts(actionId: String)
+    fun addShortcut(actionId: String, shortcut: LiveKeyboardShortcut)
+}
+
+@Remote("com.intellij.openapi.actionSystem.KeyboardShortcut")
+interface LiveKeyboardShortcut { fun fromString(text: String): LiveKeyboardShortcut }
 
 @Remote("com.intellij.openapi.ide.CopyPasteManager")
 interface LiveCopyPasteManager {
