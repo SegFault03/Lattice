@@ -18,6 +18,7 @@ import com.segfault03.ideadb.model.ReadOnlyResultModel;
 import com.segfault03.ideadb.service.DataService;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
 import com.segfault03.ideadb.service.DatabaseSession;
+import com.segfault03.ideadb.sql.run.SqlConsoleParameters;
 import com.segfault03.ideadb.sql.view.EmbeddedSqlInput;
 import com.segfault03.ideadb.sql.view.SqlInput;
 import com.segfault03.ideadb.sql.view.SwingSqlInput;
@@ -31,9 +32,11 @@ import java.awt.event.KeyEvent;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
     private static final JBColor NORMAL_MSG_COLOR = new JBColor(new Color(40, 40, 40), new Color(200, 200, 200));
+    private static final String NOT_RUN = "Not run";
     private final com.segfault03.ideadb.service.DatabaseTaskScope tasks=com.segfault03.ideadb.service.DatabaseTaskService.getInstance().newScope();
     private final Project project;
     private final ConnectionConfig config;
@@ -61,6 +64,8 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
     private ReadOnlyResultModel resultsModel;
     private JBTextArea messagesArea;
     private JBLabel statusLabel;
+    /** Between the query and its results: why it was not run, with the way to run it. */
+    private ErrorBanner banner;
 
     private final List<String> queryHistory = new ArrayList<>();
 
@@ -96,6 +101,7 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
             if (selected != null) {
                 activeDatabase = selected.toString();
                 if (input != null) input.setNamespace(activeDatabase);
+                clearRefusal();
             }
         });
         int menuShortcut = GraphicsEnvironment.isHeadless() ? java.awt.event.InputEvent.CTRL_DOWN_MASK
@@ -175,6 +181,7 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
             editorView = editorScroll;
         }
         input.onChange(this::updateRunEnabled);
+        input.onChange(this::clearRefusal);
         input.onCaretMoved(this::updateRunEnabled);
         updateRunEnabled();
 
@@ -216,7 +223,12 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         messagesScroll.setBorder(JBUI.Borders.empty());
         resultsTabs.addTab("Messages", messagesScroll);
 
-        splitter.setSecondComponent(resultsTabs);
+        // Over the results, not under the query: the query's pane is short and must stay readable while the banner is up.
+        banner = new ErrorBanner(project, JBUI.insets(8));
+        JPanel resultsPanel = new JPanel(new WidthAwareBorderLayout());
+        resultsPanel.add(banner, BorderLayout.NORTH);
+        resultsPanel.add(resultsTabs, BorderLayout.CENTER);
+        splitter.setSecondComponent(resultsPanel);
         add(splitter, BorderLayout.CENTER);
 
         // South: Status Bar
@@ -319,7 +331,35 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
             return;
         }
 
-        final String finalSql = sql;
+        clearRefusal();
+        int start = runStart();
+        fillAndRun(sql, start);
+    }
+
+    /** Asks for the values of the parameters, when there are any, then runs. */
+    private void fillAndRun(String sql, int start) {
+        if (running || loadingDatabases || disposed) return;
+        SqlConsoleParameters parameters = SqlConsoleParameters.of(sql, config);
+        if (parameters.error() != null) refuse(parameters.error(), Map.of());
+        else if (parameters.isEmpty()) run(sql, sql);
+        else parameters.ask(project, input, start, filled -> run(sql, filled));
+    }
+
+    /** Says why the query was not run; the message goes once the query or its database changes. */
+    private void refuse(String reason, Map<String, Runnable> actions) {
+        banner.warning("run", reason, null, actions);
+        DatabaseUi.status(statusLabel, NOT_RUN, DatabaseUi.Tone.NORMAL);
+    }
+
+    private void clearRefusal() {
+        if (banner == null) return;
+        banner.clear();
+        if (statusLabel != null && NOT_RUN.equals(statusLabel.getText())) DatabaseUi.status(statusLabel, "Ready", DatabaseUi.Tone.NORMAL);
+    }
+
+    /** @param written the query as the user wrote it, for the history; {@code finalSql} has the parameter values in it */
+    private void run(String written, String finalSql) {
+        if (running || loadingDatabases || disposed) return;
         final String database = activeDatabase;
         final DataService.QueryOptions options = new DataService.QueryOptions((Integer) resultLimit.getSelectedItem(),60,100);
         final com.segfault03.ideadb.service.QueryExecution current = new com.segfault03.ideadb.service.QueryExecution();
@@ -328,8 +368,8 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         DatabaseUi.status(statusLabel, "Running query…", DatabaseUi.Tone.BUSY);
 
         // Record history
-        if (!queryHistory.contains(finalSql)) {
-            queryHistory.add(0, finalSql);
+        if (!queryHistory.contains(written)) {
+            queryHistory.add(0, written);
             if (queryHistory.size() > 25) queryHistory.remove(queryHistory.size() - 1);
             updateHistoryCombo();
         }
@@ -443,6 +483,15 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         int end = Math.min(input.selectionEnd(), text.length());
         String selected = text.substring(start, end);
         return selected.isBlank() ? text.trim() : selected.trim();
+    }
+
+    /** Where {@link #currentSql} starts in the editor. */
+    private int runStart() {
+        String text = input.text();
+        int start = Math.min(input.selectionStart(), text.length());
+        if (text.substring(start, Math.min(input.selectionEnd(), text.length())).isBlank()) start = 0;
+        while (start < text.length() && text.charAt(start) <= ' ') start++; // what trim() drops
+        return start;
     }
 
     private void updateRunEnabled() {

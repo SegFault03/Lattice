@@ -28,6 +28,7 @@ Patch notes are selected by the exact release version, including prerelease suff
 
 ### Explorer and console
 
+- The SQL console asks for the values of `?`, `:name` and `$1` before it runs a query, in the same card as a `.sql` file, and remembers them per connection.
 - Lattice no longer opens a welcome tab. The explorer is home: with no connections it links each data source to its connection dialog, and a collapsible **Recent** section above the tree reopens the last tables, views, consoles and SQL scripts of the project. The explorer's help button opens What's New.
 - Search Everywhere has a **Lattice** tab for recent items, tables in loaded schemas and connections. Enter opens; Alt+Enter opens a SQL console.
 - Connections can be tagged local, development, staging or production; the explorer shows the tag beside the connection, and marks a connection whose last open failed as Unreachable.

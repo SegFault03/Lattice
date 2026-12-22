@@ -11,6 +11,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.JTextComponent;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 
 /** A {@link SqlInput} over a Swing text component, for where there is no IDE project to build an editor in. */
@@ -76,6 +77,15 @@ public final class SwingSqlInput implements SqlInput {
         text.getActionMap().put(name, new AbstractAction() {
             @Override public void actionPerformed(ActionEvent event) { action.run(); }
         });
+    }
+
+    @Override public @NotNull Place placeOf(int offset) {
+        try {
+            var at = text.modelToView2D(Math.min(offset, text.getDocument().getLength()));
+            return new Place(text, at == null ? new Rectangle() : at.getBounds(), text.getVisibleRect());
+        } catch (BadLocationException unexpected) {
+            throw new IllegalStateException(unexpected);
+        }
     }
 
     @Override public void setNamespace(@Nullable String namespace) {}

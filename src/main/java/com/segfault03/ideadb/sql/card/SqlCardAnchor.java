@@ -41,7 +41,11 @@ public final class SqlCardAnchor {
             Rectangle bounds = SqlCardRenderer.bounds(editor, found);
             if (!bounds.isEmpty()) return bounds;
         }
-        int line = editor.getCaretModel().getLogicalPosition().line;
+        return ofLine(editor, editor.getCaretModel().getLogicalPosition().line);
+    }
+
+    /** The rectangle a card holding only this line would have. */
+    public static @NotNull Rectangle ofLine(@NotNull Editor editor, int line) {
         int start = editor.getDocument().getLineStartOffset(line), end = editor.getDocument().getLineEndOffset(line);
         CharSequence text = editor.getDocument().getCharsSequence();
         while (start < end && Character.isWhitespace(text.charAt(start))) start++;

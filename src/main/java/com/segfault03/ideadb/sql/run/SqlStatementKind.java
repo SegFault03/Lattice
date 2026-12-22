@@ -207,7 +207,7 @@ public enum SqlStatementKind {
     }
 
     /** The index of the ")" matching the "(" at {@code open}, or -1 when unbalanced. */
-    private static int closing(CharSequence sql, List<SqlToken> tokens, int open) {
+    static int closing(CharSequence sql, List<SqlToken> tokens, int open) {
         int depth = 0;
         for (int i = open; i < tokens.size(); i++) {
             if (isPunct(sql, tokens.get(i), '(')) depth++;
@@ -217,7 +217,7 @@ public enum SqlStatementKind {
     }
 
     /** The upper-case text of a keyword or bare identifier token, else the empty string. */
-    private static @NotNull String word(CharSequence sql, List<SqlToken> tokens, int i) {
+    static @NotNull String word(CharSequence sql, List<SqlToken> tokens, int i) {
         if (i < 0 || i >= tokens.size()) return "";
         SqlToken token = tokens.get(i);
         if (token.type() != LatticeSqlTokens.KEYWORD && token.type() != LatticeSqlTokens.IDENTIFIER) return "";
@@ -233,15 +233,15 @@ public enum SqlStatementKind {
         return token.type() == LatticeSqlTokens.KEYWORD || LatticeSqlTokens.NAMES.contains(token.type());
     }
 
-    private static boolean isPunct(CharSequence sql, List<SqlToken> tokens, int i, char c) {
+    static boolean isPunct(CharSequence sql, List<SqlToken> tokens, int i, char c) {
         return i >= 0 && i < tokens.size() && isPunct(sql, tokens.get(i), c);
     }
 
-    private static boolean isPunct(CharSequence sql, SqlToken token, char c) {
+    static boolean isPunct(CharSequence sql, SqlToken token, char c) {
         return token.type() == LatticeSqlTokens.PUNCTUATION && token.end() - token.start() == 1 && sql.charAt(token.start()) == c;
     }
 
-    private static @NotNull String unquote(String name) {
+    static @NotNull String unquote(String name) {
         if (name.length() >= 2) {
             char open = name.charAt(0);
             char close = name.charAt(name.length() - 1);

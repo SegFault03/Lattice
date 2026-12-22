@@ -29,6 +29,7 @@ public final class ViewedSqlInput implements SqlInput {
     @Override public void onCaretMoved(@NotNull Runnable listener) { input.onCaretMoved(listener); }
     @Override public void onSubmit(@NotNull Runnable action) { input.onSubmit(action); }
     @Override public void registerShortcut(@NotNull KeyStroke key, @NotNull Runnable action) { input.registerShortcut(key, action); }
+    @Override public @NotNull Place placeOf(int offset) { return input.placeOf(offset); }
     @Override public void setNamespace(@Nullable String namespace) { input.setNamespace(namespace); }
     @Override public void dispose() { input.dispose(); }
 }

@@ -113,7 +113,7 @@ The SQL that Lattice itself shows follows the same support as a `.sql` file, for
 
 | Where | What it has |
 |---|---|
-| **SQL console** | Highlighting, completion, hover, [Reformat Code](#formatting) and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. `Ctrl+Enter` still runs the selection or the whole text |
+| **SQL console** | Highlighting, completion, hover, [Reformat Code](#formatting) and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. `Ctrl+Enter` runs the selection or the whole text, after asking for the [parameter values](#parameters-in-the-console) |
 | **WHERE and ORDER BY fields** of the table editor | Highlighting and completion. The field holds the end of `select * from <table> where ...` (or `order by ...`), so it completes the table's columns, functions and keywords; `Enter` applies the filter unless the completion popup is open |
 | **Create and Alter table preview**, **Generated SQL**, **parameter card** | Highlighting only, as these are generated and read-only |
 
@@ -126,7 +126,7 @@ Right-click in a `.sql` file or in a SQL string of Java or Kotlin code and open 
 | Action | What it does |
 |---|---|
 | **Run** | Runs a query (`SELECT`, or a `WITH` that only reads) in the Lattice console of the file's connection and schema, with parameter values written in, and shows its results there. The console's text is replaced by the query. Other statements are refused |
-| **Send to Console** | Puts the statement, as written, in the Lattice console of the file's connection and schema, replacing the console's text. Parameters are left as they are and no values are asked for. It does not run it |
+| **Send to Console** | Puts the statement, as written, in the Lattice console of the file's connection and schema, replacing the console's text. Parameters are left as they are; the console asks for their values when you run it there. It does not run it |
 | **Explain Statement** | Shows the database's execution plan in a **Dry Run** tab. The statement is not executed |
 | **Run and Roll Back** | Runs an `INSERT`, `UPDATE`, `DELETE` or `MERGE` (and MySQL `REPLACE`) in a transaction, reports the rows it affects, and always rolls it back |
 | **Format SQL** | In a Java or Kotlin string only: lays out its SQL, see [Formatting](#formatting). Needs no connection |
@@ -166,6 +166,15 @@ Cards are not shown in Lattice's own SQL editors, in viewers and diffs, or in fi
 Before a statement with parameters is run or explained, its card lifts into a focused card of its own over the editor, with the SQL where the card's SQL was and a field in the place of each parameter. Code around the card does not move. A statement without a card (cards turned off) gets the same card over its first line. What you type replaces the parameter exactly as typed: nothing is quoted, escaped or converted, so write `'Ace%'` with its quotes for text and `42` without them for a number. No type is guessed, and nothing is said about what a field expects. A field has a fixed width while it is empty or short and grows with its value. The buttons are under the SQL, at the left. Every occurrence of a repeated `:name` is the same value. **Enter** runs; **Esc**, a click elsewhere or switching to another editor tab cancels. Values are remembered per file and parameter in the project's workspace file (`.idea/workspace.xml`), never in shared project files, and fill the fields the next time.
 
 Run, Explain and Run and Roll Back run the SQL with the values written in; nothing is bound.
+
+#### Parameters in the console
+
+The console asks the same way: running text with `?`, `:name` or `$1` opens the card over the query, and **Enter** runs it with the values written in. The console's text and its history keep the query as written, so running it again asks again.
+
+- When several statements run at once, the card shows only those with parameters, and the whole text runs. A `:name` or `$1` is one value throughout; each `?` is its own.
+- In PostgreSQL a `?` after a value is the jsonb operator (`data ? 'key'`) and a `?` anywhere else (`id = ?`) is a parameter.
+- A statement that mixes positional and named parameters is not run, and a banner over the results says so.
+- Values are remembered per connection, in the project's workspace file.
 
 ### Dry Run tab
 

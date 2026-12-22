@@ -35,18 +35,39 @@ public final class SqlParameters {
      *                 {@code ?} is then a parameter, otherwise it is the jsonb operator ({@code ?}, {@code ?|}, {@code ?&}).
      */
     public static @NotNull Result of(@NotNull CharSequence sql, @NotNull SqlDialectProfile profile, boolean jdbcHost) {
-        boolean questionMarks = jdbcHost || profile != SqlDialects.POSTGRESQL;
+        return of(sql, profile, jdbcHost || profile != SqlDialects.POSTGRESQL ? QuestionMarks.PARAMETERS : QuestionMarks.OPERATORS);
+    }
+
+    /**
+     * The parameters of text typed in, or sent to, the console. PostgreSQL text can come from a {@code .sql} file or from
+     * a JDBC string, so there a {@code ?} is an operator after an operand ({@code data ? 'key'}) and a parameter anywhere
+     * else ({@code id = ?}).
+     */
+    static @NotNull Result ofConsole(@NotNull CharSequence sql, @NotNull SqlDialectProfile profile) {
+        return of(sql, profile, profile == SqlDialects.POSTGRESQL ? QuestionMarks.BY_POSITION : QuestionMarks.PARAMETERS);
+    }
+
+    private enum QuestionMarks { PARAMETERS, OPERATORS, BY_POSITION }
+
+    private static @NotNull Result of(CharSequence sql, SqlDialectProfile profile, QuestionMarks questionMarks) {
         List<Occurrence> occurrences = new ArrayList<>();
         Set<String> keys = new LinkedHashSet<>();
         boolean positional = false;
         boolean named = false;
         int question = 0;
+        SqlToken previous = null;
+        boolean afterOperand = false;
         for (SqlToken token : SqlTokenizer.tokenize(sql, profile)) {
-            if (token.type() != LatticeSqlTokens.PARAMETER) continue;
+            if (LatticeSqlTokens.COMMENTS.contains(token.type())) continue;
             String text = token.text(sql);
+            // "@?" is one operator that the lexer reads as two tokens.
+            boolean operator = text.equals("?") && (afterOperand || previous != null && previous.end() == token.start() && sql.charAt(token.start() - 1) == '@');
+            previous = token;
+            afterOperand = !operator && endsOperand(token, text);
+            if (token.type() != LatticeSqlTokens.PARAMETER) continue;
             String key;
             if (text.equals("?")) {
-                if (!questionMarks) continue;
+                if (questionMarks == QuestionMarks.OPERATORS || questionMarks == QuestionMarks.BY_POSITION && operator) continue;
                 key = String.valueOf(++question);
                 positional = true;
             } else if (text.charAt(0) == '$') {
@@ -63,5 +84,10 @@ public final class SqlParameters {
         }
         Style style = positional ? Style.POSITIONAL : named ? Style.NAMED : Style.NONE;
         return new Result(style, occurrences, new ArrayList<>(keys), positional && named ? MIXED_STYLES : null);
+    }
+
+    private static boolean endsOperand(SqlToken token, String text) {
+        return LatticeSqlTokens.NAMES.contains(token.type()) || token.type() == LatticeSqlTokens.STRING || token.type() == LatticeSqlTokens.NUMBER
+                || token.type() == LatticeSqlTokens.PARAMETER || token.type() == LatticeSqlTokens.TYPE || text.equals(")") || text.equals("]");
     }
 }

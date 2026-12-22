@@ -8,6 +8,7 @@ import com.intellij.ui.awt.RelativePoint;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
 
+import javax.swing.JComponent;
 import java.awt.Dimension;
 import java.awt.Point;
 import java.awt.Rectangle;
@@ -25,7 +26,12 @@ final class SqlParameterPopup {
     /** Shows the form over {@code anchor} (content component coordinates); {@code then} gets the values once submitted. */
     static @NotNull JBPopup show(@NotNull Editor editor, @NotNull Rectangle anchor, @NotNull SqlParameterForm form,
                      @NotNull Consumer<Map<String, SqlParameterValue>> then) {
-        Rectangle visible = editor.getScrollingModel().getVisibleArea();
+        return show(editor.getContentComponent(), editor.getScrollingModel().getVisibleArea(), anchor, form, then);
+    }
+
+    /** The same over any component that shows SQL; {@code visible} is the part of it in view, in its own coordinates. */
+    static @NotNull JBPopup show(@NotNull JComponent component, @NotNull Rectangle visible, @NotNull Rectangle anchor, @NotNull SqlParameterForm form,
+                                 @NotNull Consumer<Map<String, SqlParameterValue>> then) {
         int left = Math.max(anchor.x, visible.x);
         form.fitWidth(visible.x + visible.width - left - 2 * SqlParameterForm.OUTER - JBUI.scale(24));
         Dimension preferred = form.getPreferredSize();
@@ -51,7 +57,7 @@ final class SqlParameterPopup {
             form.setPreferredSize(new Dimension(Math.max(size.width, width), size.height));
             popup.pack(true, true);
         });
-        popup.show(new RelativePoint(editor.getContentComponent(), location(anchor, form.sqlOrigin(), preferred.height, visible)));
+        popup.show(new RelativePoint(component, location(anchor, form.sqlOrigin(), preferred.height, visible)));
         return popup;
     }
 

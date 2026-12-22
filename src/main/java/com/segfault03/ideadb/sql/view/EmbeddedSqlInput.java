@@ -30,6 +30,7 @@ import com.intellij.ui.EditorTextField;
 import com.intellij.util.ui.JBUI;
 import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.sql.binding.SqlEmbeddedBinding;
+import com.segfault03.ideadb.sql.card.SqlCardAnchor;
 import com.segfault03.ideadb.sql.lang.LatticeSqlFileType;
 import com.segfault03.ideadb.sql.settings.SqlEditorSettings;
 import org.jetbrains.annotations.NotNull;
@@ -37,6 +38,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -208,6 +210,14 @@ public final class EmbeddedSqlInput implements SqlInput {
         new DumbAwareAction() {
             @Override public void actionPerformed(@NotNull AnActionEvent event) { action.run(); }
         }.registerCustomShortcutSet(new CustomShortcutSet(key), field, disposable);
+    }
+
+    @Override public @NotNull Place placeOf(int offset) {
+        Editor editor = editor();
+        if (editor == null) return new Place(field, new Rectangle(), new Rectangle(field.getSize()));
+        return ReadActions.compute(() -> new Place(editor.getContentComponent(),
+                SqlCardAnchor.ofLine(editor, document.getLineNumber(Math.min(offset, document.getTextLength()))),
+                editor.getScrollingModel().getVisibleArea()));
     }
 
     @Override public void setNamespace(@Nullable String namespace) {

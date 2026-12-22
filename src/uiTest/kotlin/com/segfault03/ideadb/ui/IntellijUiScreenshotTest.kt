@@ -2662,6 +2662,16 @@ class IntellijUiScreenshotTest {
         waitUntil("the console's SQL reformatted") { textOf(consoleText) == SQL_EDITOR_QUERY_FORMATTED.removeSuffix(";") }
         captureScreen(directory.resolve("sql-editor-console-reformatted.png"))
 
+        // Run in the console: the same card asks for the values, and Enter runs the query with them.
+        val consoleStatus = console.x(JLabelUiComponent::class.java) { byAccessibleName("SQL query status") }.waitFound()
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        valueField(":status").text = "'new'"
+        valueField(":customer").also { it.text = "42"; it.click() }
+        captureScreen(directory.resolve("sql-console-parameters.png"))
+        pressEnter()
+        waitUntil("the console ran the query with its values", 60_000) { consoleStatus.getText().startsWith("1 row") }
+        check(textOf(consoleText).contains(":customer")) { "The console must keep the query as written" }
+
         // Explain: the card lifts with a field in place of each parameter, then HSQLDB's plan appears in the Dry Run tab.
         openFile(SQL_EDITOR_FILE)
         caretAt("SELECT ID")

@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
+import java.awt.Rectangle;
 
 /**
  * A place where the user writes SQL in the plugin's own UI: the console, or the WHERE and ORDER BY fields of a table.
@@ -45,6 +46,12 @@ public interface SqlInput {
 
     /** Runs the action when the key is pressed while the input has the focus. */
     void registerShortcut(@NotNull KeyStroke key, @NotNull Runnable action);
+
+    /** Where the line holding {@code offset} is shown, to lay something over it. */
+    @NotNull Place placeOf(int offset);
+
+    /** A line's rectangle and the part in view, both in the coordinates of {@code component}. */
+    record Place(@NotNull JComponent component, @NotNull Rectangle line, @NotNull Rectangle visible) {}
 
     /** The namespace unqualified names resolve to, for an input that works on a database chosen elsewhere. */
     void setNamespace(@Nullable String namespace);
