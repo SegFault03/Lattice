@@ -12,6 +12,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
 import com.segfault03.ideadb.sql.binding.SqlBindingsState;
 import com.segfault03.ideadb.sql.binding.SqlDialectResolver;
+import com.segfault03.ideadb.sql.binding.SqlEmbeddedBinding;
 import com.segfault03.ideadb.sql.card.SqlCard;
 import com.segfault03.ideadb.sql.card.SqlCardAnchor;
 import com.segfault03.ideadb.model.DatabaseType;
@@ -53,15 +54,15 @@ final class SqlRunActionSupport {
     enum CardUse { CONSOLE, EXPLAIN, ROLLBACK, RUN }
 
     /**
-     * Hidden outside Lattice SQL and where the IDE's own database plugin is active; disabled until the file has a
-     * connection. On a card the action is always shown, and disabled with the reason when the card does not suit it.
+     * Hidden outside Lattice SQL, in Lattice's own SQL inputs and where the IDE's own database plugin is active; disabled
+     * until the file has a connection. On a card the action is always shown, and disabled with the reason when the card does not suit it.
      */
     static void update(@NotNull AnActionEvent event, @NotNull CardUse use) {
         var presentation = event.getPresentation();
         Project project = event.getProject();
         Editor editor = event.getData(CommonDataKeys.EDITOR);
         PsiFile file = event.getData(CommonDataKeys.PSI_FILE);
-        if (UltimateDatabasePlugin.isActive() || project == null || editor == null || file == null) {
+        if (UltimateDatabasePlugin.isActive() || project == null || editor == null || file == null || isEmbedded(file)) {
             presentation.setEnabledAndVisible(false);
             return;
         }
@@ -93,6 +94,9 @@ final class SqlRunActionSupport {
             presentation.setEnabledAndVisible(true);
         }
     }
+
+    /** The console and the filter fields run their text themselves, on the same shortcut. */
+    private static boolean isEmbedded(PsiFile file) { return SqlEmbeddedBinding.of(file.getViewProvider().getVirtualFile()) != null; }
 
     /** A query card offers Run in place of Run and Roll Back; every other card the other way round. */
     private static boolean shownOnCard(SqlCard card, CardUse use) {

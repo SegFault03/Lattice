@@ -14,7 +14,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Editor menu action: write the statement at the caret into the connection's console without running it. */
-public final class SendToConsoleAction extends AnAction implements DumbAware {
+public final class SendToConsoleAction extends AnAction implements DumbAware, SqlRunActionPromoter.Promoted {
     @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
 
     @Override public void update(@NotNull AnActionEvent event) { SqlRunActionSupport.update(event, SqlRunActionSupport.CardUse.CONSOLE); }

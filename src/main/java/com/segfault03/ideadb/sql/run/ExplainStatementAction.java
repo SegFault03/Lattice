@@ -12,7 +12,7 @@ import com.segfault03.ideadb.sql.card.SqlCardDataKeys;
 import org.jetbrains.annotations.NotNull;
 
 /** Editor menu action: show the execution plan of the statement at the caret without running it. */
-public final class ExplainStatementAction extends AnAction implements DumbAware {
+public final class ExplainStatementAction extends AnAction implements DumbAware, SqlRunActionPromoter.Promoted {
     @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
     @Override public void update(@NotNull AnActionEvent event) { SqlRunActionSupport.update(event, SqlRunActionSupport.CardUse.EXPLAIN); }
     @Override public void actionPerformed(@NotNull AnActionEvent event) {

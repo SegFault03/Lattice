@@ -12,7 +12,7 @@ import com.segfault03.ideadb.sql.card.SqlCardDataKeys;
 import org.jetbrains.annotations.NotNull;
 
 /** Run a query in the connection's console at once, with parameter values written in; a card's query, or the caret's. */
-public final class RunQueryAction extends AnAction implements DumbAware {
+public final class RunQueryAction extends AnAction implements DumbAware, SqlRunActionPromoter.Promoted {
     @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
 
     @Override public void update(@NotNull AnActionEvent event) { SqlRunActionSupport.update(event, SqlRunActionSupport.CardUse.RUN); }

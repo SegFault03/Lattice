@@ -67,6 +67,7 @@
         <errorHandler implementation="com.segfault03.ideadb.release.GitHubErrorReporter"/>
         <postStartupActivity implementation="com.segfault03.ideadb.release.ReleaseNotesStartupActivity"/>
         <actionPromoter implementation="com.segfault03.ideadb.ui.TableEditorActions$Promoter"/>
+        <actionPromoter implementation="com.segfault03.ideadb.sql.run.SqlRunActionPromoter"/>
         <notificationGroup id="Lattice updates" displayType="BALLOON"/>
         <notificationGroup id="Lattice SQL editor" displayType="BALLOON"/>
         <notificationGroup id="Lattice tables" displayType="BALLOON"/>
@@ -161,19 +162,27 @@
             <action id="com.segfault03.lattice.sql.run.run"
                     class="com.segfault03.ideadb.sql.run.RunQueryAction"
                     text="Run"
-                    description="Run the query in the connection's console and show its results"/>
+                    description="Run the query in the connection's console and show its results">
+                <keyboard-shortcut first-keystroke="control ENTER" keymap="$default"/>
+            </action>
             <action id="com.segfault03.lattice.sql.run.sendToConsole"
                     class="com.segfault03.ideadb.sql.run.SendToConsoleAction"
                     text="Send to Console"
-                    description="Append the SQL statement at the caret to the connection's console without running it"/>
+                    description="Append the SQL statement at the caret to the connection's console without running it">
+                <keyboard-shortcut first-keystroke="control alt shift G" keymap="$default"/>
+            </action>
             <action id="com.segfault03.lattice.sql.run.explain"
                     class="com.segfault03.ideadb.sql.run.ExplainStatementAction"
                     text="Explain Statement"
-                    description="Show the execution plan of the SQL statement at the caret without running it"/>
+                    description="Show the execution plan of the SQL statement at the caret without running it">
+                <keyboard-shortcut first-keystroke="control alt shift X" keymap="$default"/>
+            </action>
             <action id="com.segfault03.lattice.sql.run.rollback"
                     class="com.segfault03.ideadb.sql.run.RunAndRollBackAction"
                     text="Run and Roll Back"
-                    description="Run the INSERT, UPDATE or DELETE at the caret in a transaction that is always rolled back"/>
+                    description="Run the INSERT, UPDATE or DELETE at the caret in a transaction that is always rolled back">
+                <keyboard-shortcut first-keystroke="control alt shift ENTER" keymap="$default"/>
+            </action>
         </group>
         <action id="com.segfault03.lattice.sql.chooseFileConnection"
                 class="com.segfault03.ideadb.sql.binding.ChooseSqlConnectionAction"

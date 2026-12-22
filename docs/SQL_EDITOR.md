@@ -97,7 +97,16 @@ Right-click in a `.sql` file or in a SQL string of Java or Kotlin code and open 
 | **Explain Statement** | Shows the database's execution plan in a **Dry Run** tab. The statement is not executed |
 | **Run and Roll Back** | Runs an `INSERT`, `UPDATE`, `DELETE` or `MERGE` (and MySQL `REPLACE`) in a transaction, reports the rows it affects, and always rolls it back |
 
-The actions work on the selection if there is one, otherwise on the statement around the caret. In a Java or Kotlin string they work on the whole string. They need a file bound to a connection (see [Choosing a connection](#choosing-a-connection)) and have no default shortcuts; search for them by name under Settings | Keymap to assign one.
+The actions work on the selection if there is one, otherwise on the statement around the caret. In a Java or Kotlin string they work on the whole string. They need a file bound to a connection (see [Choosing a connection](#choosing-a-connection)).
+
+| Action | Windows, Linux | macOS |
+|---|---|---|
+| **Run** | `Ctrl+Enter` | `Cmd+Enter` |
+| **Run and Roll Back** | `Ctrl+Alt+Shift+Enter` | `Cmd+Option+Shift+Enter` |
+| **Explain Statement** | `Ctrl+Alt+Shift+X` | `Cmd+Option+Shift+X` |
+| **Send to Console** | `Ctrl+Alt+Shift+G` | `Cmd+Option+Shift+G` |
+
+The shortcuts work only with the caret in SQL that Lattice handles and that has a connection. Anywhere else the keys do what the IDE assigns them; `Ctrl+Enter` still splits the line in Java code. Search for them by name under Settings | Keymap to change them.
 
 ### SQL cards
 

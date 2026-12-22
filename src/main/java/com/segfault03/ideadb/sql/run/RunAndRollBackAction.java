@@ -12,7 +12,7 @@ import com.segfault03.ideadb.sql.card.SqlCardDataKeys;
 import org.jetbrains.annotations.NotNull;
 
 /** Editor menu action: run the DML at the caret in a transaction that is always rolled back. */
-public final class RunAndRollBackAction extends AnAction implements DumbAware {
+public final class RunAndRollBackAction extends AnAction implements DumbAware, SqlRunActionPromoter.Promoted {
     @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
     @Override public void update(@NotNull AnActionEvent event) { SqlRunActionSupport.update(event, SqlRunActionSupport.CardUse.ROLLBACK); }
     @Override public void actionPerformed(@NotNull AnActionEvent event) {
