@@ -46,6 +46,10 @@ Details:
 - Without a connection that applies, keywords, functions and types are still offered.
 - A MySQL connection whose URL names no database has no default schema. Lattice then reads every user database (all but `information_schema`, `mysql`, `performance_schema` and `sys`; columns for up to 300 tables per database and 1,000 in all). An unqualified table name resolves when exactly one database holds it, completion inserts tables as `database.table`, and `USE database;` makes the statements after it resolve in that database.
 
+## Brackets and quotes
+
+In `.sql` files, the SQL console and SQL strings, `(` and `[` are matched with their closing bracket: the pair at the caret is highlighted, `Ctrl+Shift+M` (`Ctrl+M` on macOS) jumps between the two, and typing an opening bracket adds the closing one. Brackets inside string literals, comments and quoted names are ignored. In a `.sql` file, typing an opening quote adds the closing one, and typing the closing quote moves over it. **Settings | Editor | General | Smart Keys** turns the automatic pairs off.
+
 ## Schema colors
 
 Once the file's connection has its schema cached, names the schema knows are colored by what they are, on top of the syntax colors:
