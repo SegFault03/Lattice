@@ -14,4 +14,6 @@ public final class KotlinSqlHostAdapter implements SqlHostAdapter {
         return host instanceof KtStringTemplateExpression template
                 ? KotlinSqlSurroundings.of(KotlinSqlInjector.topOfConcatenation(template)) : null;
     }
+
+    @Override public boolean hasEscapes(@NotNull PsiElement host) { return !host.getText().startsWith("\"\"\""); }
 }

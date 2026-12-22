@@ -99,6 +99,13 @@ public record SqlRunTarget(@NotNull String sql, @NotNull SqlDialectProfile profi
         return new Found(new SqlRunTarget(sql, profile, connection, file, SqlParameters.of(sql, profile, jdbcHost)));
     }
 
+    /** The Lattice SQL in the string at an offset of the source file, or null when there is none. Must run in a read action. */
+    public static @Nullable PsiFile injectedFile(@NotNull Project project, @NotNull PsiFile file, int offset) {
+        InjectedLanguageManager injections = InjectedLanguageManager.getInstance(project);
+        PsiFile host = injections.getTopLevelFile(file);
+        return host.getLanguage().isKindOf(LatticeSqlLanguage.INSTANCE) ? null : injectedFileAt(injections, host, offset);
+    }
+
     /** The injected Lattice SQL file at a host offset; a caret just past the last character of a string still counts. */
     private static @Nullable PsiFile injectedFileAt(InjectedLanguageManager injections, PsiFile hostFile, int offset) {
         for (int candidate : new int[] {offset, offset - 1}) {

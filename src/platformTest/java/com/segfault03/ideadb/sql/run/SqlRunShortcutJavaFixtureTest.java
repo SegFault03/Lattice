@@ -70,6 +70,13 @@ public class SqlRunShortcutJavaFixtureTest extends H2SqlFixtureTestCase {
         }
     }
 
+    public void testReformatCodeFormatsTheStringAtTheCaretAndTheFileElsewhere() {
+        assertEquals("com.segfault03.lattice.sql.format", reached("control alt L", "A.java", "class A { String q = \"select * from <caret>t where id = 1\"; }"));
+        assertEquals("ReformatCode", reached("control alt L", "A.java", "class A { int <caret>x; String q = \"select * from t where id = 1\"; }"));
+        assertEquals("ReformatCode", reached("control alt L", "A.java", "class A { <selection>int x; String q = \"select * from <caret></selection>t where id = 1\"; }"));
+        assertEquals("ReformatCode", reached("control alt L", "q.sql", "select <caret>1"));
+    }
+
     public void testCtrlEnterStillSplitsTheLineOutsideSql() {
         assertEquals("EditorSplitLine", reached("control ENTER", "A.java", "class A { int <caret>x; String q = \"select * from t where id = 1\"; }"));
         assertEquals("EditorSplitLine", reached("control ENTER", "A.java", "class A { String q = \"Select an item fr<caret>om the list\"; }"));

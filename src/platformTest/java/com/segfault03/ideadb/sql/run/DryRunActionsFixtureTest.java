@@ -248,7 +248,7 @@ public class DryRunActionsFixtureTest extends H2SqlFixtureTestCase {
     public void testActionsRegisteredInOrderInTheGroup() {
         ActionManager manager = ActionManager.getInstance();
         AnAction[] children = ((ActionGroup) manager.getAction("com.segfault03.lattice.sql.run.group")).getChildren(null);
-        assertEquals(List.of("com.segfault03.lattice.sql.run.run", "com.segfault03.lattice.sql.run.sendToConsole", EXPLAIN, ROLLBACK),
+        assertEquals(List.of("com.segfault03.lattice.sql.run.run", "com.segfault03.lattice.sql.run.sendToConsole", EXPLAIN, ROLLBACK, "com.segfault03.lattice.sql.format"),
                 java.util.Arrays.stream(children).map(manager::getId).toList());
         assertEquals("Run", manager.getAction("com.segfault03.lattice.sql.run.run").getTemplatePresentation().getText());
         assertEquals("Explain Statement", manager.getAction(EXPLAIN).getTemplatePresentation().getText());

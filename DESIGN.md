@@ -104,7 +104,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: column hide, reorder and pin (T1.10), deleted at the owner's request (chosen 2026-12-13: A Columns popup with B's freeze grip; built as one table with the pinned columns painted over the scrolled area, not a second grid; no drag reorder inside the popup (Alt+Up/Down and header drag); the grip sits in the middle of the pinned edge, whose top and bottom still resize; pinned headers do not drag; built and accepted 2026-12-14; concept code deleted after accept).
 - Concept artifacts: value editors (T1.11), deleted at the owner's request (chosen 2026-12-18: A Views in the Cell tab; built and accepted 2026-12-19; concept code deleted after accept).
 - Concept artifacts: table editor actions and toolbar (T1.12), https://claude.ai/artifact/KdWCDSJs5h9BT74syoVCG9 (A One toolbar, B Commit in the footer, C No toolbar; chosen 2026-12-22: A One toolbar; built, waiting for acceptance; study in `design/table-actions/`).
-- Concept artifacts: SQL formatting (T2.10), https://claude.ai/artifact/QyweSejmoYSyR7yyyGJoQP (A Clause blocks, B River, C Keep my lines; waiting for the owner's pick; study in `design/sql-formatting/`).
+- Concept artifacts: SQL formatting (T2.10), https://claude.ai/artifact/QyweSejmoYSyR7yyyGJoQP (chosen A Clause blocks, plus a "Keep line breaks" option that is C's behaviour; built, waiting for the owner's acceptance; study in `design/sql-formatting/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.

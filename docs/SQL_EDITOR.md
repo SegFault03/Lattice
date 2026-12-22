@@ -1,6 +1,6 @@
 # SQL editor support
 
-Lattice edits SQL in your own project, not only in its console. Today that means dialect-aware syntax highlighting, code completion, hover details, local validation, and sending, explaining or dry-running a statement, in `.sql` files and in SQL strings of Java and Kotlin code.
+Lattice edits SQL in your own project, not only in its console. Today that means dialect-aware syntax highlighting, code completion, hover details, formatting, local validation, and sending, explaining or dry-running a statement, in `.sql` files and in SQL strings of Java and Kotlin code.
 
 ## What you get
 
@@ -50,6 +50,35 @@ Details:
 
 In `.sql` files, the SQL console and SQL strings, `(` and `[` are matched with their closing bracket: the pair at the caret is highlighted, `Ctrl+Shift+M` (`Ctrl+M` on macOS) jumps between the two, and typing an opening bracket adds the closing one. Brackets inside string literals, comments and quoted names are ignored. In a `.sql` file, typing an opening quote adds the closing one, and typing the closing quote moves over it. **Settings | Editor | General | Smart Keys** turns the automatic pairs off.
 
+## Formatting
+
+**Code | Reformat Code** (`Ctrl+Alt+L`, `Cmd+Option+L` on macOS) lays out a `.sql` file or the console's text. In a Java or Kotlin string the same keys, or **Format SQL** in the **Lattice SQL** menu, format the SQL of that string; with the caret anywhere else they reformat the file as usual and leave its SQL alone.
+
+```sql
+SELECT o.id, o.total, c.name
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE o.status = 'paid'
+    AND o.placed_at >= DATE '2026-10-01'
+    AND o.total BETWEEN 100 AND 500
+ORDER BY o.placed_at DESC;
+```
+
+Each clause starts a line, joins line up with `FROM`, and a list or condition that does not fit the line width opens to one item per line (long lists of values fill their lines). The options are under **Settings | Editor | Code Style | Lattice SQL**, with a live preview, and are saved with the project's code style:
+
+| Option | Default | What it does |
+|---|---|---|
+| **Keyword case** | Upper | Upper, lower, or as written. A word that may also be a name (`date`, `comment`, `key`...) keeps its case where it could be one |
+| **Indent** | 4 | Columns per level |
+| **Line width** | 80 | Where lists and conditions open |
+| **Keep line breaks** | Off | Keeps every line break as you wrote it and changes only spacing, indentation and keyword case |
+| **Keep one-line statements that fit** | On | A statement written on one line stays there while it fits the line width |
+
+- Only whitespace and the case of keywords change. The result is read again, and a statement whose words, names, values or comments would differ is left as written.
+- Statements with unbalanced brackets or `${...}` and `{{...}}` templates are left as written, as is everything from a stored routine or a `DELIMITER` line to the end of the file.
+- With a selection, the statements it touches are formatted as a whole.
+- Java text blocks and Kotlin raw strings are laid out over lines at the string's own indentation. One-line strings and strings joined with `+` stay on their lines; only spacing and keyword case change, and the parts known only at run time are not touched.
+
 ## Schema colors
 
 Once the file's connection has its schema cached, names the schema knows are colored by what they are, on top of the syntax colors:
@@ -84,7 +113,7 @@ The SQL that Lattice itself shows follows the same support as a `.sql` file, for
 
 | Where | What it has |
 |---|---|
-| **SQL console** | Highlighting, completion, hover and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. `Ctrl+Enter` still runs the selection or the whole text |
+| **SQL console** | Highlighting, completion, hover, [Reformat Code](#formatting) and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. `Ctrl+Enter` still runs the selection or the whole text |
 | **WHERE and ORDER BY fields** of the table editor | Highlighting and completion. The field holds the end of `select * from <table> where ...` (or `order by ...`), so it completes the table's columns, functions and keywords; `Enter` applies the filter unless the completion popup is open |
 | **Create and Alter table preview**, **Generated SQL**, **parameter card** | Highlighting only, as these are generated and read-only |
 
@@ -100,8 +129,9 @@ Right-click in a `.sql` file or in a SQL string of Java or Kotlin code and open 
 | **Send to Console** | Puts the statement, as written, in the Lattice console of the file's connection and schema, replacing the console's text. Parameters are left as they are and no values are asked for. It does not run it |
 | **Explain Statement** | Shows the database's execution plan in a **Dry Run** tab. The statement is not executed |
 | **Run and Roll Back** | Runs an `INSERT`, `UPDATE`, `DELETE` or `MERGE` (and MySQL `REPLACE`) in a transaction, reports the rows it affects, and always rolls it back |
+| **Format SQL** | In a Java or Kotlin string only: lays out its SQL, see [Formatting](#formatting). Needs no connection |
 
-The actions work on the selection if there is one, otherwise on the statement around the caret. In a Java or Kotlin string they work on the whole string. They need a file bound to a connection (see [Choosing a connection](#choosing-a-connection)).
+The actions work on the selection if there is one, otherwise on the statement around the caret. In a Java or Kotlin string they work on the whole string. Except for Format SQL, they need a file bound to a connection (see [Choosing a connection](#choosing-a-connection)).
 
 | Action | Windows, Linux | macOS |
 |---|---|---|

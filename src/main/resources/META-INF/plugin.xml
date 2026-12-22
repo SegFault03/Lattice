@@ -84,6 +84,10 @@
         <lang.commenter language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlCommenter"/>
         <lang.braceMatcher language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlBraceMatcher"/>
         <lang.quoteHandler language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.LatticeSqlQuoteHandler"/>
+        <lang.formatter language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.format.LatticeSqlFormattingModelBuilder"/>
+        <lineIndentProvider implementation="com.segfault03.ideadb.sql.format.LatticeSqlLineIndentProvider"/>
+        <formattingService implementation="com.segfault03.ideadb.sql.format.LatticeSqlFormattingService"/>
+        <langCodeStyleSettingsProvider implementation="com.segfault03.ideadb.sql.format.LatticeSqlCodeStyleSettingsProvider"/>
         <annotator language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.lang.SqlSemanticAnnotator"/>
         <completion.contributor language="LatticeSQL" implementationClass="com.segfault03.ideadb.sql.completion.LatticeSqlCompletionContributor"/>
         <intentionAction>
@@ -185,6 +189,11 @@
                     description="Run the INSERT, UPDATE or DELETE at the caret in a transaction that is always rolled back">
                 <keyboard-shortcut first-keystroke="control alt shift ENTER" keymap="$default"/>
             </action>
+            <action id="com.segfault03.lattice.sql.format"
+                    class="com.segfault03.ideadb.sql.format.FormatSqlStringAction"
+                    text="Format SQL"
+                    description="Format the SQL of the string at the caret"
+                    use-shortcut-of="ReformatCode"/>
         </group>
         <action id="com.segfault03.lattice.sql.chooseFileConnection"
                 class="com.segfault03.ideadb.sql.binding.ChooseSqlConnectionAction"

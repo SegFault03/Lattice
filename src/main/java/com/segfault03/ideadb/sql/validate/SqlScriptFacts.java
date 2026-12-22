@@ -10,7 +10,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 /** What is known about the whole script before its statements are checked one by one. */
-final class SqlScriptFacts {
+public final class SqlScriptFacts {
     private static final Set<String> TABLE_NAME_MODIFIERS = Set.of("IF", "NOT", "EXISTS", "ONLY");
     private static final Set<String> TRANSACTION_WORDS = Set.of("TRANSACTION", "WORK", "ISOLATION", "READ", "DEFERRED", "IMMEDIATE", "EXCLUSIVE", "ATOMIC");
     private static final Set<String> ROUTINE_WORDS = Set.of("FUNCTION", "PROCEDURE", "TRIGGER", "EVENT", "PACKAGE");
@@ -27,7 +27,7 @@ final class SqlScriptFacts {
     /** "Did you mean" answers by the thing searched (a namespace or a table) and the lowercase name, null when nothing was close. */
     final Map<Object, Map<String, String>> suggestions = new IdentityHashMap<>();
 
-    SqlScriptFacts(CharSequence text, SqlDialectProfile profile, @Nullable SqlSchema schema, List<List<SqlToken>> statements) {
+    public SqlScriptFacts(CharSequence text, SqlDialectProfile profile, @Nullable SqlSchema schema, List<List<SqlToken>> statements) {
         this.text = text; this.profile = profile; this.schema = schema;
         for (List<SqlToken> statement : statements) collect(statement);
     }
@@ -93,7 +93,7 @@ final class SqlScriptFacts {
     }
 
     /** Stored routines and client commands: everything from here on is not a sequence of ordinary statements. */
-    boolean opaque(List<SqlToken> s) {
+    public boolean opaque(List<SqlToken> s) {
         String first = up(s.get(0));
         if (first.equals("DELIMITER") || first.equals("DECLARE") || first.equals("DO")) return true;
         if (first.equals("BEGIN")) return s.size() > 1 && !TRANSACTION_WORDS.contains(up(s.get(1))) || s.size() > 1 && up(s.get(1)).equals("ATOMIC");
@@ -108,7 +108,7 @@ final class SqlScriptFacts {
     }
 
     /** Template syntax (Flyway placeholders, Jinja, ERB) makes the statement something other than SQL text. */
-    boolean templated(List<SqlToken> s) {
+    public boolean templated(List<SqlToken> s) {
         String raw = text.subSequence(s.get(0).start(), s.get(s.size() - 1).end()).toString();
         return raw.contains("${") || raw.contains("{{") || raw.contains("{%") || raw.contains("<%") || raw.contains("#{");
     }

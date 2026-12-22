@@ -427,8 +427,12 @@ drives the installed plugin's actions from the editor:
 | `sql-editor-rollback-confirm.png` | The confirmation lists the three caveats |
 | `sql-editor-rolled-back.png` | **Rolled back** with one row; JDBC confirms the table is unchanged |
 | `sql-editor-rollback-refused.png` | `CREATE TABLE` is refused before connecting, with a hint in the editor |
+| `sql-editor-console-reformatted.png` | `Ctrl+Alt+L` lays out the console's SQL |
+| `sql-editor-reformatted.png` | `Ctrl+Alt+L` lays out the file, and one Undo restores it |
 | `sql-editor-brace-match.png` | Typed brackets and quotes close themselves, and Matching Brace jumps to the pair |
 | `sql-cards-run-shortcut.png` | `Ctrl+Enter` runs a SQL string of a Java file and still splits the line in Java code |
+| `sql-cards-formatted.png` | `Ctrl+Alt+L` formats a text block's SQL and leaves the Java code alone |
+| `sql-code-style.png` | The **Lattice SQL** code style page with its preview |
 
 Reproduce it with:
 

@@ -17,4 +17,7 @@ public interface SqlHostAdapter {
 
     /** What surrounds the string expression the host is part of, or null when the host is not a plain string. */
     @Nullable SqlInjectionRules.Surroundings surroundingsOf(@NotNull PsiElement host);
+
+    /** Whether a backslash in the string's source starts an escape. */
+    default boolean hasEscapes(@NotNull PsiElement host) { return true; }
 }

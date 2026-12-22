@@ -2657,6 +2657,10 @@ class IntellijUiScreenshotTest {
                 .firstOrNull { "INFORMATION_SCHEMA" in it.listValues() }?.getSelectedItem() == "PUBLIC"
         }
         captureScreen(directory.resolve("sql-editor-send-to-console.png"))
+        consoleText.click()
+        press(KeyEvent.VK_L, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)
+        waitUntil("the console's SQL reformatted") { textOf(consoleText) == SQL_EDITOR_QUERY_FORMATTED.removeSuffix(";") }
+        captureScreen(directory.resolve("sql-editor-console-reformatted.png"))
 
         // Explain: the card lifts with a field in place of each parameter, then HSQLDB's plan appears in the Dry Run tab.
         openFile(SQL_EDITOR_FILE)
@@ -2709,8 +2713,16 @@ class IntellijUiScreenshotTest {
         }
         check(!created) { "A refused statement must never reach the database" }
 
-        // Brackets and quotes close as they are typed, are typed over, and the caret jumps between them.
+        // Reformat Code lays the statements out, and one Undo brings the file back.
         fun document() = requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getDocument().getText()
+        editor.click()
+        press(KeyEvent.VK_L, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT)
+        waitUntil("the file reformatted") { document() == SQL_EDITOR_TEXT.replace(SQL_EDITOR_QUERY, SQL_EDITOR_QUERY_FORMATTED) }
+        captureScreen(directory.resolve("sql-editor-reformatted.png"))
+        press(KeyEvent.VK_Z, KeyEvent.VK_CONTROL)
+        waitUntil("the file back as written") { document() == SQL_EDITOR_TEXT }
+
+        // Brackets and quotes close as they are typed, are typed over, and the caret jumps between them.
         editor.click()
         press(KeyEvent.VK_END, KeyEvent.VK_CONTROL)
         press(KeyEvent.VK_9, KeyEvent.VK_SHIFT)
@@ -2829,6 +2841,35 @@ class IntellijUiScreenshotTest {
         caretAt("c.prepareStatement(sql)")
         pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
         waitUntil("Ctrl+Enter split the line in Java code") { document().lines().size == SQL_CARDS_TEXT.lines().size + 1 }
+
+        // The Reformat Code keys format the SQL of the string at the caret and leave the Java code alone.
+        val formatted = document().replace("   SET STATUS", "SET STATUS").replace(" WHERE ID = ?", "WHERE ID = ?")
+        withContext(OnDispatcher.EDT) {
+            requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getCaretModel().moveToOffset(document().indexOf("'shipped'"))
+        }
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_L)
+        waitUntil("the text block's SQL formatted") { document() == formatted }
+        captureScreen(directory.resolve("sql-cards-formatted.png"))
+
+        // Settings | Editor | Code Style | Lattice SQL.
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_S)
+        // A dialog in 2025.1 and a window of its own in 2026.3, so it is not looked up in the frame.
+        fun categories() = ui.xx(JTreeUiComponent::class.java) { byAccessibleName("Settings categories") }.list().filter { it.component.isShowing() }
+        waitUntil("the settings open", 30_000) { categories().isNotEmpty() }
+        val pages = categories().single()
+        pages.keyboard { typeText("Lattice SQL") }
+        // The filter also finds the SQL editor's own page and the color schemes.
+        fun codeStylePage() = pages.collectExpandedPaths().firstOrNull { it.path.takeLast(2) == listOf("Code Style", "Lattice SQL") }
+        waitUntil("the code style page listed") { codeStylePage() != null }
+        pages.clickRow(requireNotNull(codeStylePage()).row)
+        ui.x { byAccessibleName("Keep line breaks") }.waitFound(30.seconds)
+        waitUntil("the preview formatted") {
+            ui.xx { byJavaClass("com.intellij.openapi.editor.impl.EditorComponentImpl") }.list()
+                .any { cast(it.component, JTextComponent::class).getText().startsWith("SELECT o.id, o.placed_at") }
+        }
+        captureScreen(directory.resolve("sql-code-style.png"))
+        pressEscape()
+        if (categories().isNotEmpty()) pressEscape()
     }
 
     private fun verifyMutationRefresh(frame: IdeaFrameUI, tree: JTreeUiComponent, schema: Array<String>, directory: Path) {
@@ -4808,6 +4849,9 @@ private val SQL_EDITOR_TEXT = """
 
     CREATE TABLE AUDIT_LOG (ID INT);
 """.trimIndent() + "\n"
+
+private const val SQL_EDITOR_QUERY = "SELECT ID, STATUS FROM ORDERS\nWHERE STATUS = :status AND CUSTOMER_ID = :customer;"
+private const val SQL_EDITOR_QUERY_FORMATTED = "SELECT ID, STATUS\nFROM ORDERS\nWHERE STATUS = :status AND CUSTOMER_ID = :customer;"
 
 private const val SQL_CARDS_FILE = "src/main/java/Orders.java"
 private val SQL_CARDS_TEXT = """
