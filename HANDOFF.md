@@ -87,6 +87,7 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
   - Harness: `ui.gridNavigation.only` also drives 3.12 #1 to #6. The Linux capture script removes openbox's Ctrl+Alt+arrow desktop keys, which swallowed Back (3.8 #3) and the page shortcuts. Two harness IDEs cannot run at once (fixed port 7777).
   - Found, not fixed: `scripts/ui-preview.py --all-previews` fails on "Inconsistent input height: JBTextField" in the SQL parameters preview (same on `4a7046f`); IDEA 2025.1 logs "Invisible menu item" errors from `JBPopupMenu` for the cell menu's hidden items (Undo To, Go to).
 - In-editor SQL actions added to milestone 0.4 at the owner's request (2026-12-22): T2.9 to T2.11 lead it, T2.12 and T2.13 follow the T2.8 spike.
+- Console safety tasks added to 0.4 (owner, 2026-12-22): T2.14 warn on `UPDATE`/`DELETE` without `WHERE`, then T2.15 parameter values in the console; T2.2 now runs ahead of T2.1. Not started.
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
