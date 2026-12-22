@@ -28,6 +28,7 @@ python scripts/ui-preview.py --checks-only       # headless layout checks of the
 | T1.10 column layout | `grid/ColumnLayoutTest`, `ui/DatabaseTableTest` | Saved layouts survive added and dropped columns; moves never cross the pinned edge; hidden columns keep their slots and the last shown column cannot hide; the freeze grip's pin count; pinned columns take the pointer at the viewport edge and scrolling cells clear them |
 | T1.9 selection aggregates | `grid/SelectionAggregatesTest`, `ui/SelectionAggregateReadoutTest` | NULL, DEFAULT, text, NaN and infinities skipped like SQL aggregates; distinct by numeric value; scale cap and scientific notation; dates and date-times on one timeline, mixed kinds without min/max; the footer's fallback; the two-cell threshold and rows marked for deletion left out |
 | T1.11 value editors | `ui/CellValuePresentationTest`, `ui/CellDetailsPanelTest` | Views chosen from the content and the grid's binary format labels; hex dump alignment and its 64 KB stop; JSON errors with line, column and what was expected; JSON columns refusing a draft that does not parse while text columns only warn; image preview and the chosen view staying with its column |
+| T1.12 actions and toolbar | `ui/TableEditorActionsTest` (`platformTest`) | Every command registered in `plugin.xml`; the default shortcuts, with their macOS equivalents |
 | T1.13 inline banners | `ui/ErrorBannerTest` | Banner text and the HSQLDB statement echo |
 
 Not covered automatically: keyboard shortcuts through the IDE keymap, the system clipboard, focus moves between
@@ -41,7 +42,7 @@ checklist covers those.
 Real-IDE captures of the grid run with `-Plattice.ui.review=true -Plattice.ui.cellDetailsOnly=true` through
 `scripts/linux/capture-intellij-ui.sh` (header sort, row gutter, bulk delete marks, Revert).
 
-Sections 3.8 (steps 1–7) and 3.9 run in a real IDE with real key and mouse events through a focused scenario,
+Sections 3.8 (steps 1–7), 3.9 and 3.12 (steps 1–6) run in a real IDE with real key and mouse events through a focused scenario,
 `-Plattice.ui.review=true -Plattice.ui.gridNavigationOnly=true` (on Windows: `LATTICE_UI_GRID_NAVIGATION_ONLY=true`
 with `scripts/windows/capture-intellij-ui.ps1 -Review`). It seeds `CUSTOMERS` and `ORDERS` in the harness's own
 HSQLDB fixture, takes over the desktop's mouse, keyboard and clipboard for a few minutes, and writes one PASS, FAIL
@@ -241,14 +242,27 @@ LONGTEXT over 1 Mi characters.
 | 6 | **Load from File** on a BLOB cell with an image under 2 MB, then with a larger file. | The first is staged ("Commit saves it") and previews as an image; the second shows a warning banner and stages nothing. |
 | 7 | Repeat 1–3 in dark and at font scale 2.0. | Colours stay legible; the summary truncates instead of overlapping "Value". |
 
-### 3.12 Cross-cutting
+### 3.12 Actions and toolbar (T1.12)
+
+| # | Steps | Expected |
+|---|---|---|
+| 1 | On a grid cell press Alt+Insert, then Revert All; press Ctrl+Y, then Ctrl+Alt+Z. | A row is added; the row is marked and Commit reads "Commit 1" in blue; the mark goes, Commit is plain and the footer shows the load summary again. |
+| 2 | Edit a cell and press Ctrl+Enter before leaving it. | The value is committed and the page reloads. In the Cell tab Ctrl+Enter stages the draft and does not commit. |
+| 3 | In WHERE press Ctrl+Y and Alt+Insert. | The grid does not change. |
+| 4 | Press Ctrl+F5; on a table with several pages Ctrl+Alt+Down and Ctrl+Alt+Up. | The page reloads; the next and previous pages load. |
+| 5 | Open Refresh, Export and More. | Refresh: Reload Page and the auto-refresh intervals with the current one checked. Export: three scopes with CSV, JSON and SQL. More: pages, Count Rows, Run SQL Script, View CREATE TABLE, Truncate Table. |
+| 6 | Open the cell menu; hover Commit with a pending change. | Both show the keymap's shortcuts; the tooltip reads "Write 1 pending change to …". |
+| 7 | In **Settings > Keymap** give Commit another shortcut. | The new key commits; the tooltip shows it; Ctrl+Enter no longer commits. |
+| 8 | Narrow the editor. | The buttons that do not fit move into the toolbar's overflow; Commit stays. |
+
+### 3.13 Cross-cutting
 
 | # | Steps | Expected |
 |---|---|---|
 | 1 | Close the editor tab with staged changes, reopen the table. | The draft is restored (edits, new rows, delete marks); undo history starts empty. |
 | 2 | Run a long reload (large page size on `orders`) and try to edit, paste, undo or filter while it loads. | Actions are disabled until the load finishes. |
 | 3 | Use a screen reader or check accessible names (find bar, record fields, row numbers). | Each control has a name; no state is shown by colour alone (NULL, (Default), counts and banners have text). |
-| 4 | Repeat 3.4 #6 and 3.6 #3 with a different keymap (e.g. macOS or Emacs). | Copy, Paste, Undo and Redo follow the keymap; Paste as New Rows, Find, Record and Alt+Up/Down keep their fixed keys. |
+| 4 | Repeat 3.4 #6 and 3.6 #3 with a different keymap (e.g. macOS or Emacs). | Copy, Paste, Undo, Redo and the commands of 3.12 follow the keymap; Find and Alt+Up/Down keep their fixed keys. |
 
 ## 4. Reporting
 

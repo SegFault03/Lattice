@@ -148,8 +148,7 @@ public final class TableEditorActions {
 
     /** The toolbar button that was clicked, or null for a shortcut, a menu item or Find Action. */
     private static @Nullable Component anchor(AnActionEvent event) {
-        return event.getInputEvent() instanceof java.awt.event.MouseEvent mouse && !(mouse.getComponent() instanceof JMenuItem)
-                && event.isFromActionToolbar() ? mouse.getComponent() : null;
+        return event.getInputEvent() instanceof java.awt.event.MouseEvent mouse && event.isFromActionToolbar() ? mouse.getComponent() : null;
     }
 
     /** Commit keeps its label in the toolbar, counts what it writes and fills with the primary colour when it can run. */
@@ -210,7 +209,6 @@ public final class TableEditorActions {
             template.setText(text);
             template.setIcon(icon);
             template.setPopupGroup(true);
-            template.setPerformGroup(true);
         }
 
         @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
@@ -219,18 +217,6 @@ public final class TableEditorActions {
             Context context = event.getData(CONTEXT);
             event.getPresentation().setEnabled(context != null && (enabledWith == null || context.enabled().contains(enabledWith)));
         }
-
-        @Override public void actionPerformed(@NotNull AnActionEvent event) {
-            Component button = anchor(event);
-            Context context = event.getData(CONTEXT);
-            if (context != null) show(this, context.editor(), button == null ? context.editor() : button);
-        }
-    }
-
-    static void show(ActionGroup group, JComponent editor, Component anchor) {
-        ActionPopupMenu menu = ActionManager.getInstance().createActionPopupMenu("Lattice.Table menu", group);
-        menu.setTargetComponent(editor);
-        menu.getComponent().show(anchor, 0, anchor == editor ? 0 : anchor.getHeight());
     }
 
     /** Reload Page, then the auto-refresh intervals; the button stays pressed while auto-refresh is on. */

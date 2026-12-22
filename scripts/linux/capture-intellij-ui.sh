@@ -86,7 +86,9 @@ if command -v Xvfb >/dev/null 2>&1; then
         # robot clicks miss small targets. Frameless windows keep Swing and X11 coordinates equal.
         openbox_args=()
         if [[ -r /etc/xdg/openbox/rc.xml ]]; then
-            sed 's#<applications>#<applications><application class="*"><decor>no</decor></application>#' \
+            # openbox switches desktops on Ctrl+Alt+arrows, which the IDE and the table editor bind.
+            sed -e 's#<applications>#<applications><application class="*"><decor>no</decor></application>#' \
+                -e '/<keybind key="C-A-\(Left\|Right\|Up\|Down\)">/,/<\/keybind>/d' \
                 /etc/xdg/openbox/rc.xml > build/ui-openbox-rc.xml
             openbox_args=(--config-file "$repo_root/build/ui-openbox-rc.xml")
         fi

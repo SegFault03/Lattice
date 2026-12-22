@@ -1221,8 +1221,8 @@ class IntellijUiScreenshotTest {
             val dataGrid = tableEditor.x(JTableUiComponent::class.java) {
                 byJavaClass("com.segfault03.ideadb.ui.DatabaseTable")
             }.waitFound()
-            val commitButton = tableEditor.x { byAccessibleName("Commit pending changes to the database") }.waitFound()
-            val revertButton = tableEditor.x { byAccessibleName("Revert pending changes") }.waitFound()
+            val commitButton = tableEditor.x { byAccessibleName("Commit") }.waitFound()
+            val revertButton = tableEditor.x { byAccessibleName("Revert All") }.waitFound()
             if (!cellDetailsOnly) {
             waitUntil("empty table data loaded") { tableEditor.hasSubtext("0 rows") }
             check(dataGrid.rowCount() == 0) { "New LATTICE_PEOPLE table should start empty" }
@@ -1235,7 +1235,7 @@ class IntellijUiScreenshotTest {
                 frame.resize(normalWidth, normalHeight)
             }
 
-            tableEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+            tableEditor.x { byAccessibleName("Add Row") }.waitFound().click()
             waitUntil("empty insert row validates required fields") {
                 dataGrid.rowCount() == 1 && tableEditor.hasSubtext("1 invalid cell") && !commitButton.component.isEnabled()
             }
@@ -1262,7 +1262,7 @@ class IntellijUiScreenshotTest {
             }
             if (jdbcFixture != null && !cellDetailsOnly) {
                 dataGrid.clickCell(0, 1)
-                tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Delete Rows") }.waitFound().click()
                 // Delete marks the row; it stays visible until Commit, which confirms once.
                 waitUntil("row marked for deletion") { dataGrid.rowCount() == 1 && tableEditor.hasSubtext("1 row to delete") && commitButton.component.isEnabled() }
                 captureScreen(screenshotsDirectory.resolve("table-delete-marked.png"))
@@ -1274,7 +1274,7 @@ class IntellijUiScreenshotTest {
                 }
                 waitUntil("saved row deleted and refreshed from the database") { dataGrid.rowCount() == 0 && tableEditor.hasSubtext("0 rows ·") }
                 captureScreen(screenshotsDirectory.resolve("table-deleted-empty.png"))
-                tableEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Add Row") }.waitFound().click()
                 replaceCellValue(dataGrid, 0, 1, "Ada Lovelace")
                 commitButton.click()
                 waitUntil("replacement saved row loaded") { dataGrid.rowCount() == 1 && tableEditor.hasSubtext("1 row ·") }
@@ -1290,7 +1290,7 @@ class IntellijUiScreenshotTest {
                 }
                 ideFrame { invokeAction("HideAllWindows") }
                 dataGrid.clickCell(0, 3)
-                tableEditor.x { byAccessibleName("Toggle cell inspector (Alt+Enter)") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Inspect") }.waitFound().click()
                 val details = tableEditor.x { byJavaClass("com.segfault03.ideadb.ui.CellDetailsPanel") }.waitFound()
                 waitUntil("email inspector shows its value and cell coordinates") {
                     details.hasSubtext("amelia.brooks@example.com") &&
@@ -1381,10 +1381,10 @@ class IntellijUiScreenshotTest {
                 }
                 waitUntil("gutter selects three whole rows") { tableEditor.hasSubtext("3 rows selected") }
                 captureScreen(screenshotsDirectory.resolve("table-gutter-selection.png"))
-                tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Delete Rows") }.waitFound().click()
                 waitUntil("three rows marked for deletion") { tableEditor.hasSubtext("3 rows to delete") && dataGrid.rowCount() == 12 }
                 captureScreen(screenshotsDirectory.resolve("table-bulk-delete-marked.png"))
-                tableEditor.x { byAccessibleName("Revert pending changes") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Revert All") }.waitFound().click()
                 waitUntil("Revert clears the deletion marks") { !tableEditor.hasSubtext("to delete") && tableEditor.hasSubtext("rows ·") }
 
                 dataGrid.clickCell(0, 3)
@@ -1474,7 +1474,7 @@ class IntellijUiScreenshotTest {
                 check(!liveDetails.isShowing()) {
                     "Ordinary cell selection must leave the inspector closed"
                 }
-                tableEditor.x { byAccessibleName("Toggle cell inspector (Alt+Enter)") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Inspect") }.waitFound().click()
                 waitUntil("Inspect explicitly reopens the inspector after closing it") {
                     details.component.isShowing() && details.hasSubtext("Row 1") && details.hasSubtext("Column 4")
                 }
@@ -1529,7 +1529,7 @@ class IntellijUiScreenshotTest {
                     reopened.hasSubtext("Draft restored") && recoveredDetails.hasSubtext(recoveredText) &&
                         recoveredDetails.x { byAccessibleName("Stage this value; Commit saves it to the database") }.waitFound().component.isEnabled()
                 }
-                check(!reopened.x { byAccessibleName("Commit pending changes to the database") }.waitFound().component.isEnabled()) {
+                check(!reopened.x { byAccessibleName("Commit") }.waitFound().component.isEnabled()) {
                     "Recovery must not silently stage an unconfirmed value"
                 }
                 captureScreen(screenshotsDirectory.resolve("inspector-recovered-draft.png"))
@@ -1547,7 +1547,7 @@ class IntellijUiScreenshotTest {
 
             val initialId = tableCellText(dataGrid, row = 0, column = 0).toLong()
             if (jdbcFixture != null) {
-                tableEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Add Row") }.waitFound().click()
                 replaceCellValue(dataGrid, 1, 1, "Duplicate key fixture")
                 replaceCellValue(dataGrid, 1, 0, initialId.toString())
                 waitUntil("duplicate key is type-valid before the database check") { commitButton.component.isEnabled() }
@@ -1606,25 +1606,16 @@ class IntellijUiScreenshotTest {
                 tableEditor.hasSubtext("1 pending change") && commitButton.component.isEnabled()
             }
             captureScreen(screenshotsDirectory.resolve("table-edit-pending.png"))
-            tableEditor.x { byAccessibleName("Table options") }.waitFound().click()
+            tableEditor.x { byAccessibleName("More") }.waitFound().click()
             captureScreen(screenshotsDirectory.resolve("table-options-theme.png"))
             pressEscape()
-            val autoRefresh = tableEditor.x(JComboBoxUiComponent::class.java) {
-                and(byJavaClass("com.segfault03.ideadb.ui.DatabaseInputs\$InputComboBox"),
-                    byTooltip("Periodic auto-refresh interval"))
-            }.waitFound()
-            autoRefresh.click()
+            tableEditor.x { byAccessibleName("Refresh") }.waitFound().click()
             captureScreen(screenshotsDirectory.resolve("table-auto-refresh-options.png"))
             pressEscape()
             if (styleOnly) {
-                tableEditor.x { byAccessibleName("Export data") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Export") }.waitFound().click()
                 captureScreen(screenshotsDirectory.resolve("table-export-menu.png"))
-                frame.x { byVisibleText("Current page (includes pending edits)") }.waitFound().click()
-                val sqlExport = frame.xx { byVisibleText("SQL…") }.list().first {
-                    withContext(OnDispatcher.EDT) {
-                        cast(it.component, LiveMenuItem::class).getParent().getInvoker().getText() == "Current page (includes pending edits)"
-                    }
-                }
+                openSubmenu("Current page (includes pending edits)", "SQL…")
                 captureScreen(screenshotsDirectory.resolve("table-export-sql-submenu.png"))
                 pressEscape()
                 pressEscape()
@@ -1658,13 +1649,8 @@ class IntellijUiScreenshotTest {
                         rightClickExplorerPath(databaseTree, peoplePath.joinToString(databaseTree.fixture.separator()))
                         frame.x { byVisibleText("Open data editor") }.waitFound().click()
                         captureScreen(themeDirectory.resolve("table-filters.png"))
-                        tableEditor.x { byAccessibleName("Export data") }.waitFound().click()
-                        frame.x { byVisibleText("Current page (includes pending edits)") }.waitFound().click()
-                        val themedSqlExport = frame.xx { byVisibleText("SQL…") }.list().first {
-                            withContext(OnDispatcher.EDT) {
-                                cast(it.component, LiveMenuItem::class).getParent().getInvoker().getText() == "Current page (includes pending edits)"
-                            }
-                        }
+                        tableEditor.x { byAccessibleName("Export") }.waitFound().click()
+                        openSubmenu("Current page (includes pending edits)", "SQL…")
                         captureScreen(themeDirectory.resolve("table-export-sql-submenu.png"))
                         pressEscape()
                         pressEscape()
@@ -1718,7 +1704,7 @@ class IntellijUiScreenshotTest {
                 check(!existingRowDefault.component.isEnabled())
                 captureScreen(screenshotsDirectory.resolve("table-existing-default-disabled.png"))
                 pressEscape()
-                tableEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Add Row") }.waitFound().click()
                 waitUntil("review default row added") { dataGrid.rowCount() == 2 }
                 replaceCellValue(dataGrid, 1, 1, "Review defaults")
                 replaceCellValue(dataGrid, 1, 0, "99")
@@ -1735,9 +1721,10 @@ class IntellijUiScreenshotTest {
                 waitUntil("Revert restores persisted row") { tableCellText(dataGrid, 0, 1) == "Ada Lovelace" }
                 captureScreen(screenshotsDirectory.resolve("table-reverted.png"))
                 captureBusyState(requireNotNull(jdbcFixture), tableEditor, "Loading table data…", "table-loading-data.png", screenshotsDirectory) {
-                    tableEditor.x { byAccessibleName("Refresh table data") }.waitFound().click()
+                    tableEditor.x { byAccessibleName("Refresh") }.waitFound().click()
+                    chooseMenuItem("Reload Page")
                 }
-                waitUntil("refresh completed and actions restored") { tableEditor.x { byAccessibleName("Refresh table data") }.waitFound().component.isEnabled() }
+                waitUntil("refresh completed and actions restored") { tableEditor.x { byAccessibleName("Refresh") }.waitFound().component.isEnabled() }
                 val applyButton = tableEditor.x { byAccessibleName("Apply filter and sort") }.waitFound()
                 check(!applyButton.component.isEnabled()) { "Empty clauses must disable Apply" }
                 check(!tableEditor.x { byAccessibleName("Clear WHERE and ORDER BY clauses") }.waitFound().component.isEnabled())
@@ -1745,9 +1732,9 @@ class IntellijUiScreenshotTest {
                 applyButton.click()
                 waitUntil("Apply completed") { applyButton.component.isEnabled() }
                 captureScreen(screenshotsDirectory.resolve("table-action-focus-after-click.png"))
-                tableEditor.x { byAccessibleName("Table options") }.waitFound().click()
+                tableEditor.x { byAccessibleName("More") }.waitFound().click()
                 captureBusyState(jdbcFixture, tableEditor, "Counting saved rows…", "table-counting-rows.png", screenshotsDirectory) {
-                    frame.x { byVisibleText("Count rows") }.waitFound().click()
+                    chooseMenuItem("Count Rows")
                 }
                 waitUntil("row count completed") { tableEditor.hasSubtext("1 saved row matches the filter") }
                 setWhereClause(tableEditor, "\"id\" = -999")
@@ -1810,16 +1797,10 @@ class IntellijUiScreenshotTest {
                     captureScreen(screenshotsDirectory.resolve("drop-schema-confirmation.png"))
                     it.pressButton("Cancel")
                 }
-                tableEditor.x { byAccessibleName("Export data") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Export") }.waitFound().click()
                 captureScreen(screenshotsDirectory.resolve("table-export-menu.png"))
-                frame.x { byVisibleText("All persisted rows (current filter)") }.waitFound().click()
-                // Scope duplicate CSV entries through their actual Swing submenu owner.
-                val csvAction = frame.xx { byVisibleText("CSV…") }.list().first {
-                    it.component.isShowing() && withContext(OnDispatcher.EDT) {
-                        cast(it.component, LiveMenuItem::class).getParent().getInvoker().getText() == "All persisted rows (current filter)"
-                    }
-                }
-                csvAction.click()
+                openSubmenu("All persisted rows (current filter)", "CSV…")
+                chooseMenuItem("CSV…")
                 var exportFile = screenshotsDirectory.resolve("persisted-rows.csv").toAbsolutePath()
                 val windowsFileChooser = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
                 val saveExport = if (windowsFileChooser) {
@@ -1839,25 +1820,9 @@ class IntellijUiScreenshotTest {
                 check(Files.readString(exportFile).contains("Ada Lovelace")) { "Real persisted-row export must contain the saved database value" }
                 captureScreen(screenshotsDirectory.resolve("table-export-complete.png"))
                 if (postgres || h2) for (format in listOf("JSON", "SQL")) {
-                    tableEditor.x { byAccessibleName("Export data") }.waitFound().click()
-                    frame.x { byVisibleText("All persisted rows (current filter)") }.waitFound().click()
-                    fun visibleFormat(label: String) = frame.xx { byVisibleText("$label…") }.list().first {
-                        it.component.isShowing() && withContext(OnDispatcher.EDT) {
-                            cast(it.component, LiveMenuItem::class).getParent().getInvoker().getText() == "All persisted rows (current filter)"
-                        }
-                    }
-                    val firstItem = visibleFormat("CSV").component
-                    val chosenItem = visibleFormat(format).component
-                    val firstPoint = firstItem.getLocationOnScreen()
-                    val chosenPoint = chosenItem.getLocationOnScreen()
-                    // Enter the submenu horizontally, then stay inside it while moving down.
-                    // Driver's smooth diagonal move can hover a sibling and close the submenu.
-                    val formatRobot = Robot().apply { autoDelay = 100 }
-                    formatRobot.mouseMove(firstPoint.x + firstItem.width / 2, firstPoint.y + firstItem.height / 2)
-                    formatRobot.mouseMove(chosenPoint.x + chosenItem.width / 2, chosenPoint.y + chosenItem.height / 2)
-                    formatRobot.mousePress(InputEvent.BUTTON1_DOWN_MASK)
-                    formatRobot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
-                    formatRobot.waitForIdle()
+                    tableEditor.x { byAccessibleName("Export") }.waitFound().click()
+                    openSubmenu("All persisted rows (current filter)", "CSV…")
+                    chooseMenuItem("$format…")
                     val save = frame.x(DialogUiComponent::class.java) { byTitle("Export All Persisted Rows") }.waitFound()
                     val exported = nameSaveTarget(
                         save, screenshotsDirectory.resolve("persisted-rows.${format.lowercase()}").toAbsolutePath(), format.lowercase(), projectDirectory)
@@ -1869,30 +1834,30 @@ class IntellijUiScreenshotTest {
                     if (format == "JSON") check(text.trimStart().startsWith("["))
                     captureScreen(screenshotsDirectory.resolve("${if (h2) "h2" else "postgresql"}-export-${format.lowercase()}.png"))
                 }
-                tableEditor.x { byAccessibleName("Export data") }.waitFound().click()
+                tableEditor.x { byAccessibleName("More") }.waitFound().click()
                 captureBusyState(jdbcFixture, tableEditor, "Loading CREATE TABLE statement…", "table-loading-ddl.png", screenshotsDirectory) {
-                    frame.x { byVisibleText("View CREATE TABLE…") }.waitFound().click()
+                    chooseMenuItem("View CREATE TABLE…")
                 }
                 frame.x(DialogUiComponent::class.java) { byTitle("CREATE TABLE DDL - LATTICE_PEOPLE") }.waitFound().also {
                     captureScreen(screenshotsDirectory.resolve("table-ddl-dialog.png"))
                     it.pressButton("Close")
                 }
-                tableEditor.x { byAccessibleName("Table options") }.waitFound().click()
+                tableEditor.x { byAccessibleName("More") }.waitFound().click()
                 captureScreen(screenshotsDirectory.resolve("table-options-menu.png"))
-                frame.x { byVisibleText("Truncate table…") }.waitFound().click()
+                chooseMenuItem("Truncate Table…")
                 frame.x(DialogUiComponent::class.java) { byTitle("Truncate table") }.waitFound().also {
                     captureScreen(screenshotsDirectory.resolve("truncate-confirmation.png"))
                     it.pressButton("Cancel")
                 }
                 dataGrid.clickCell(0, 1)
-                tableEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
-                tableEditor.x { byAccessibleName("Commit pending changes to the database") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Delete Rows") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Commit") }.waitFound().click()
                 frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound().also {
                     captureScreen(screenshotsDirectory.resolve("delete-rows-confirmation.png"))
                     it.pressButton("Cancel")
                 }
                 check(tableEditor.hasSubtext("1 row to delete")) { "Cancelling the commit must keep the row marked" }
-                tableEditor.x { byAccessibleName("Revert pending changes") }.waitFound().click()
+                tableEditor.x { byAccessibleName("Revert All") }.waitFound().click()
                 waitUntil("deletion mark reverted") { !tableEditor.hasSubtext("to delete") }
                 frame.resize(narrowWidth, narrowHeight)
                 assertEditorControlsVisible(tableEditor, "minimum-width table")
@@ -2156,7 +2121,7 @@ class IntellijUiScreenshotTest {
             root.driver.ui.xx { byVisibleText("Don't suggest again") }.list()
                 .filter { it.component.isShowing() }.forEach { it.click() }
             if (message in listOf("Committing changes…", "Loading table data…", "Counting saved rows…", "Exporting persisted rows…", "Loading CREATE TABLE statement…")) {
-                for (name in listOf("Refresh table data", "Add a new row", "Delete selected rows", "Commit pending changes to the database", "Revert pending changes", "Apply filter and sort")) {
+                for (name in listOf("Refresh", "Add Row", "Delete Rows", "Commit", "Revert All", "Apply filter and sort")) {
                     check(!root.x { byAccessibleName(name) }.waitFound().component.isEnabled()) { "$name must be disabled during $message" }
                 }
                 val grid = root.x { byJavaClass("com.segfault03.ideadb.ui.DatabaseTable") }.waitFound()
@@ -2844,19 +2809,19 @@ class IntellijUiScreenshotTest {
         val status = editor.driver.cast(editor.x { byAccessibleName("Table operation status") }.waitFound().component, LiveLabel::class)
         fun columnNames() = (0 until model.getColumnCount()).map { model.getColumnName(it) }
         waitUntil("refresh fixture grid loaded") { grid.rowCount() == 1 && editor.hasSubtext("1 row ·") }
-        val commit = editor.x { byAccessibleName("Commit pending changes to the database") }.waitFound()
-        val revert = editor.x { byAccessibleName("Revert pending changes") }.waitFound()
+        val commit = editor.x { byAccessibleName("Commit") }.waitFound()
+        val revert = editor.x { byAccessibleName("Revert All") }.waitFound()
 
         replaceCellValue(grid, 0, 1, "Grid update")
         commit.click()
         waitUntil("grid update forces reload") { "Grid update" in values() && editor.hasSubtext("1 row ·") }
-        editor.x { byAccessibleName("Add a new row") }.waitFound().click()
+        editor.x { byAccessibleName("Add Row") }.waitFound().click()
         replaceCellValue(grid, 1, 1, "Grid insert")
         replaceCellValue(grid, 1, 2, "insert@example.com")
         commit.click()
         waitUntil("grid insert forces reload including identity") { grid.rowCount() == 2 && editor.hasSubtext("2 rows ·") && "(Auto)" !in values() }
         grid.clickCell(1, 1)
-        editor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+        editor.x { byAccessibleName("Delete Rows") }.waitFound().click()
         commit.click()
         frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound().pressButton("Delete 1 row")
         waitUntil("grid delete forces a server reload") { grid.rowCount() == 1 && editor.hasSubtext("1 row ·") }
@@ -3057,6 +3022,30 @@ class IntellijUiScreenshotTest {
             }
         }
         println("P1 visibility checked: $description, ${controls.size} real Swing controls")
+    }
+
+    /** The open popups of the table toolbar's drop-downs, which list actions in the platform's popup, not in Swing menus. */
+    private fun Driver.menuLists() = ui.xx(JListUiComponent::class.java) { byType(javax.swing.JList::class.java) }.list().filter { it.component.isShowing() }
+
+    private fun Driver.menuListWith(item: String): JListUiComponent {
+        var found: JListUiComponent? = null
+        waitUntil("menu with '$item'", 8_000) {
+            found = menuLists().firstOrNull { it.hasSubtext(item) }
+            found != null
+        }
+        return requireNotNull(found)
+    }
+
+    private fun Driver.chooseMenuItem(item: String) = menuListWith(item).waitOneText(item).click()
+
+    /**
+     * Hovering a scope opens its formats; a click would close them again. The pointer then enters the formats at the
+     * scope's own height, so that moving down to another one does not hover a sibling scope.
+     */
+    private fun Driver.openSubmenu(item: String, child: String) {
+        menuListWith(item).waitOneText(item).moveMouse()
+        menuListWith("CSV…").waitOneText("CSV…").moveMouse()
+        menuListWith(child)
     }
 
     private fun openToolbarOverflow(editor: UiComponent, title: String): UiComponent {
@@ -3324,7 +3313,7 @@ class IntellijUiScreenshotTest {
         fun menuItems() = ui.xx { byType(javax.swing.JMenuItem::class.java) }.list().filter { it.component.isShowing() }
         fun menuItem(prefix: String) = menuItems().firstOrNull { cast(it.component, LiveMenuItem::class).getText().startsWith(prefix) }
         fun revert(editor: UiComponent) {
-            val button = editor.x { byAccessibleName("Revert pending changes") }.waitFound()
+            val button = editor.x { byAccessibleName("Revert All") }.waitFound()
             if (button.component.isEnabled()) button.click()
             waitUntil("pending changes reverted") { !editor.hasSubtext("pending change") && !editor.hasSubtext("to delete") }
         }
@@ -3458,7 +3447,7 @@ class IntellijUiScreenshotTest {
         }
         step("3.9.10", "A row marked for deletion leaves the readout", cleanup = { revert(ordersEditor) }) {
             orders.clickCell(1, total)
-            ordersEditor.x { byAccessibleName("Delete selected rows") }.waitFound().click()
+            ordersEditor.x { byAccessibleName("Delete Rows") }.waitFound().click()
             waitUntil("row 2 marked") { ordersEditor.hasSubtext("1 row to delete") }
             select(orders, 0, total, 3, total)
             ensureKind(ordersEditor, "Sum", 3)
@@ -3590,7 +3579,7 @@ class IntellijUiScreenshotTest {
         }
         step("3.8.6", "A new row's NULL key disables Go to and Find Rows Referencing") {
             val before = orders.rowCount()
-            ordersEditor.x { byAccessibleName("Add a new row") }.waitFound().click()
+            ordersEditor.x { byAccessibleName("Add Row") }.waitFound().click()
             waitUntil("new row") { orders.rowCount() == before + 1 }
             val goTo = findAfterOpeningMenu({ orders.rightClickCell(before, cid) }) {
                 requireNotNull(menuItem("Go to CUSTOMERS")) { "No Go to item" }
@@ -3619,10 +3608,92 @@ class IntellijUiScreenshotTest {
             revert(customersEditor)
             "banner 'CUSTOMERS has pending edits…' shown, staged value kept"
         }
+        // ---------------------------------------------------------------- 3.12 toolbar and keymap commands
+        fun commitText(editor: UiComponent) = cast(editor.x { byAccessibleName("Commit") }.waitFound().component, LiveToolbarButton::class).getText()
+        fun waitCommit(editor: UiComponent, text: String) = runCatching { waitUntil("Commit reads '$text'", 5_000) { commitText(editor) == text } }
+            .onFailure { error("Commit reads '${commitText(editor)}', expected '$text'") }
+        fun reopenOrders() { openTable("ORDERS").let { (editor, grid) -> ordersEditor = editor; orders = grid } }
+        step("3.12.1", "Alt+Insert, Ctrl+Y and Ctrl+Alt+Z work on the grid; Commit counts the changes") {
+            reopenOrders()
+            val before = orders.rowCount()
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_ALT, KeyEvent.VK_INSERT)
+            waitUntil("Alt+Insert added a row", 5_000) { orders.rowCount() == before + 1 }
+            revert(ordersEditor)
+            waitUntil("ORDERS reloaded") { orders.rowCount() == before }
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            waitUntil("Ctrl+Y marked the row", 5_000) { ordersEditor.hasSubtext("1 row to delete") }
+            waitCommit(ordersEditor, "Commit 1")
+            captureScreen(directory.resolve("grid-3-12-1-pending.png"))
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_Z)
+            waitUntil("Ctrl+Alt+Z reverted the row", 5_000) { !ordersEditor.hasSubtext("to delete") }
+            waitCommit(ordersEditor, "Commit")
+            "row added, row marked (Commit 1), row reverted (Commit)"
+        }
+        step("3.12.2", "Ctrl+Enter commits from an open cell editor") {
+            val note = column(orders, "NOTE")
+            orders.clickCell(0, note)
+            keys(KeyEvent.VK_F2)
+            waitUntil("cell editing", 3_000) { withContext(OnDispatcher.EDT) { live(orders).isEditing() } }
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_A)
+            keys(KeyEvent.VK_K); keys(KeyEvent.VK_E); keys(KeyEvent.VK_Y)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+            waitUntil("commit finished", 10_000) { ordersEditor.hasSubtext("Changes committed") }
+            check(tableCellText(orders, 0, note) == "key") { "cell reads '${tableCellText(orders, 0, note)}'" }
+            waitCommit(ordersEditor, "Commit")
+            "NOTE committed and reloaded as 'key'"
+        }
+        step("3.12.3", "In the WHERE field Ctrl+Y and Alt+Insert do not touch the grid") {
+            val before = orders.rowCount()
+            orders.clickCell(0, total)
+            setWhereClause(ordersEditor, "ID > 0")
+            filterClauses(ordersEditor).first().click()
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            keys(KeyEvent.VK_ALT, KeyEvent.VK_INSERT)
+            Thread.sleep(500)
+            check(orders.rowCount() == before && !ordersEditor.hasSubtext("to delete")) { "the grid changed: ${orders.rowCount()} rows" }
+            pressEscape()
+            "$before rows, nothing staged"
+        }
+        step("3.12.4", "Ctrl+F5 reloads the page") {
+            reopenOrders()
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_F5)
+            waitUntil("reloaded", 8_000) { ordersEditor.hasSubtext(" ms ") && ordersEditor.hasSubtext("Total") }
+            "footer shows a new load"
+        }
+        step("3.12.5", "Refresh, Export and More open their menus") {
+            for ((name, item) in listOf("Refresh" to "Every 10 Seconds", "Export" to "All persisted rows (current filter)", "More" to "Truncate Table…")) {
+                ordersEditor.x { byAccessibleName(name) }.waitFound().click()
+                menuListWith(item)
+                captureScreen(directory.resolve("grid-3-12-5-${name.lowercase()}.png"), 100)
+                pressEscape()
+                waitUntil("$name menu closed", 5_000) { menuLists().none { it.hasSubtext(item) } }
+            }
+            "three menus opened"
+        }
+        step("3.12.6", "The cell menu and Commit's tooltip show the keymap's shortcuts") {
+            findAfterOpeningMenu({ orders.rightClickCell(0, total) }) { requireNotNull(menuItem("Delete Row")) { "No Delete Row" } }
+            captureScreen(directory.resolve("grid-3-12-6-menu.png"), 100)
+            pressEscape()
+            orders.clickCell(0, total)
+            keys(KeyEvent.VK_CONTROL, KeyEvent.VK_Y)
+            waitCommit(ordersEditor, "Commit 1")
+            val commit = ordersEditor.x { byAccessibleName("Commit") }.waitFound().component
+            val at = commit.getLocationOnScreen()
+            robot.mouseMove(at.x + commit.width / 2, at.y + commit.height / 2)
+            robot.mouseMove(at.x + commit.width / 2 + 2, at.y + commit.height / 2)
+            Thread.sleep(1_800)
+            captureScreen(directory.resolve("grid-3-12-6-tooltip.png"), 100)
+            revert(ordersEditor)
+            "see the menu and tooltip screenshots"
+        }
         results += "NOT RUN 3.8.8 Alternate keymap: the harness runs the default keymap only"
 
         Files.writeString(directory.resolve("grid-navigation-results.txt"), buildString {
-            appendLine("Focused real-IDE run: FK navigation (3.8) and selection aggregates (3.9)")
+            appendLine("Focused real-IDE run: FK navigation (3.8), selection aggregates (3.9), toolbar and keymap (3.12)")
             appendLine("IDE: ${System.getProperty("ui.ide.version")} (${System.getProperty("ui.ide.build")}); theme ${System.getProperty("ui.theme.id")}; UI scale ${System.getProperty("ui.scale", "1.0")}")
             appendLine("OS: ${System.getProperty("os.name")} ${System.getProperty("os.version")}; display ${displayBounds.width}x${displayBounds.height}")
             results.forEach(::appendLine)
@@ -4226,9 +4297,10 @@ class IntellijUiScreenshotTest {
         }
 
         private fun columnsButton(): UiComponent = editor.xx { byAccessibleName("Columns") }.list()
-            .first { it.component.isShowing() && runCatching { driver.cast(it.component, LiveToolbarButton::class).getText() }.isSuccess }
+            .first { it.component.isShowing() && runCatching { driver.cast(it.component, LiveNativeButton::class).getPresentation() }.isSuccess }
 
-        private fun buttonText() = driver.cast(columnsButton().component, LiveToolbarButton::class).getText()
+        /** The Columns button's description, which counts the hidden columns. */
+        private fun buttonText() = driver.cast(columnsButton().component, LiveNativeButton::class).getPresentation().getDescription().orEmpty()
 
         private fun popupList(): UiComponent? = driver.ui.xx { and(byJavaClass("com.intellij.ui.components.JBList"), byAccessibleName("Columns")) }
             .list().firstOrNull { it.component.isShowing() }
@@ -4269,7 +4341,7 @@ class IntellijUiScreenshotTest {
             val off = expected.widths.filter { (name, width) -> kotlin.math.abs((now.widths[name] ?: -1) - width) > 2 }
             check(off.isEmpty()) { "widths differ: ${off.keys.associateWith { "${now.widths[it]} not ${expected.widths[it]}" }}" }
             val button = buttonText()
-            check(expected.hidden.isEmpty() || "${expected.hidden.size} hidden" in button) {
+            check(expected.hidden.isEmpty() || button.startsWith("${expected.hidden.size} column")) {
                 "layout restored (order, ${now.pinned} pinned, widths) but the button reads '$button' with ${expected.hidden.size} hidden"
             }
             return "button '$button'; order ${now.shown.joinToString(",")}; hidden ${now.hidden.sorted()}; ${now.pinned} pinned; widths within 2 px"
@@ -4303,7 +4375,7 @@ class IntellijUiScreenshotTest {
                 closePopup()
                 waitUntil("NOTES and AVATAR hidden", 5_000) { "NOTES" !in headers() && "AVATAR" !in headers() }
                 val text = buttonText()
-                check("2 hidden" in text) { "button reads '$text'" }
+                check(text == "2 columns hidden") { "button reads '$text'" }
                 check(editor.hasSubtext("2 hidden")) { "footer does not mention 2 hidden columns" }
                 "grid ${headers().size} columns; button '$text'; footer mentions 2 hidden"
             }
@@ -4365,7 +4437,7 @@ class IntellijUiScreenshotTest {
                 keys(KeyEvent.VK_END); type("x"); keys(KeyEvent.VK_ENTER)
                 waitUntil("pinned edit staged", 5_000) { tableCellText(grid, 3, 0) == original + "x" }
                 check(scrollOffset() == offset) { "editing scrolled the grid from $offset to ${scrollOffset()}" }
-                val revert = editor.x { byAccessibleName("Revert pending changes") }.waitFound()
+                val revert = editor.x { byAccessibleName("Revert All") }.waitFound()
                 if (revert.component.isEnabled()) revert.click()
                 waitUntil("edit reverted", 5_000) { tableCellText(grid, 3, 0) == original }
                 check(editorLeft in left.x - 2..left.x + 40) { "cell editor at x=$editorLeft, pinned area starts at ${left.x} (the edit itself staged and reverted)" }
@@ -4495,7 +4567,7 @@ class IntellijUiScreenshotTest {
                 knownPinned = 0
                 pinned().let { check(it == 0) { "Reset Layout left $it pinned" } }
                 val text = buttonText()
-                check(text == "Columns") { "button reads '$text'" }
+                check(text == "Show, hide, order and pin columns") { "button reads '$text'" }
                 "${headers().size} columns in table order, nothing pinned, button '$text'"
             }
         }
@@ -4906,6 +4978,12 @@ interface LiveToolbarButton {
     fun getIcon(): LiveIcon?
 }
 
+@Remote("com.intellij.openapi.actionSystem.impl.ActionButton")
+interface LiveNativeButton { fun getPresentation(): LivePresentation }
+
+@Remote("com.intellij.openapi.actionSystem.Presentation")
+interface LivePresentation { fun getDescription(): String? }
+
 @Remote("javax.swing.plaf.ButtonUI")
 interface LiveButtonUi { fun getPreferredSize(component: LiveSwingComponent): LiveDimension }
 
@@ -4994,6 +5072,7 @@ interface LiveTableEditor {
     fun getCellRenderer(row: Int, column: Int): LiveCellRenderer
     fun prepareRenderer(renderer: LiveCellRenderer, row: Int, column: Int): LiveSwingComponent
     fun clearSelection()
+    fun isEditing(): Boolean
     fun editCellAt(row: Int, column: Int): Boolean
     fun getEditorComponent(): com.intellij.driver.sdk.ui.remote.Component
     fun getCellEditor(): LiveCellEditor

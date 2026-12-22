@@ -1209,7 +1209,9 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             statusLabel.setToolTipText(firstError);
         } else {
             String previousStatus = statusLabel.getText();
-            if (previousStatus.contains("invalid cell") || previousStatus.contains("Fix before committing")) {
+            if (!hasPending && previousStatus.endsWith("Commit to save")) {
+                DatabaseUi.status(statusLabel, loadSummary, loadTone); // the last pending change was reverted or undone
+            } else if (previousStatus.contains("invalid cell") || previousStatus.contains("Fix before committing")) {
                 DatabaseUi.status(statusLabel, " ", DatabaseUi.Tone.NORMAL);
                 statusLabel.setToolTipText(null);
             } else {
@@ -1589,7 +1591,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             case COPY_AGGREGATE -> aggregates.copyShown();
             case EXPORT -> {
                 Component button = anchor != null ? anchor : toolbarButton(Command.EXPORT);
-                TableEditorActions.show(TableEditorActions.exportMenu(), this, button == null ? this : button);
+                var popup = com.intellij.openapi.ui.popup.JBPopupFactory.getInstance().createActionGroupPopup("Export", TableEditorActions.exportMenu(),
+                        com.intellij.ide.DataManager.getInstance().getDataContext(this),
+                        com.intellij.openapi.ui.popup.JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, true);
+                if (button != null) popup.showUnderneathOf(button);
+                else popup.showInCenterOf(dataScroll);
             }
             case CONSOLE -> openSqlConsole();
             case RUN_SCRIPT -> com.segfault03.ideadb.dialog.SqlScriptDialog.show(project, config, databaseName);
@@ -1619,8 +1625,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
 
     /** Applies a state change to the toolbars at once instead of on the platform's next periodic update. */
     private void updateToolbars() {
+        if (toolbars.stream().noneMatch(JComponent::isShowing)) return;
+        // The platform reuses the last data snapshot until it is told that something changed.
+        com.intellij.ide.ActivityTracker.getInstance().inc();
         for (JComponent toolbar : toolbars)
-            if (toolbar.isShowing() && toolbar instanceof com.intellij.openapi.actionSystem.ActionToolbar actions) actions.updateActionsAsync();
+            if (toolbar instanceof com.intellij.openapi.actionSystem.ActionToolbar actions) actions.updateActionsAsync();
     }
 
     /** The command's button in the view toolbar, or null while it sits in the overflow. */
