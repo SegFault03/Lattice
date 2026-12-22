@@ -19,6 +19,7 @@ import com.segfault03.ideadb.service.DataService;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
 import com.segfault03.ideadb.service.DatabaseSession;
 import com.segfault03.ideadb.sql.run.SqlConsoleParameters;
+import com.segfault03.ideadb.sql.run.SqlConsoleText;
 import com.segfault03.ideadb.sql.run.SqlMissingWhere;
 import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import com.segfault03.ideadb.sql.view.EmbeddedSqlInput;
@@ -48,7 +49,14 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
     private boolean loadingDatabases;
     /** A run asked for while the console was loading or busy. */
     private boolean runWhenReady;
-    private volatile com.segfault03.ideadb.service.QueryExecution execution;
+    /** The run going on now; null when there is none. */
+    private volatile ConsoleRun execution;
+    /** The console's text cut into statements, read again after a change. */
+    private SqlConsoleText script;
+    /** Counts changes of the text, so a run knows whether its statements are still where they were. */
+    private int textVersion;
+    private boolean marksPending;
+    private final java.util.function.IntConsumer runAt = this::runStatementAt;
     private JButton cancelBtn;
     private JComboBox<Integer> resultLimit;
     private volatile boolean disposed;
@@ -59,6 +67,7 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
     /** The text area behind {@link #input} when there is no project to build an editor in; null otherwise. */
     private JBTextArea editorArea;
     private JButton runBtn;
+    private JButton runAllBtn;
     private JButton clearBtn;
     private JComboBox<QueryHistoryEntry> historyCombo;
     private JTabbedPane resultsTabs;
@@ -109,8 +118,11 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         int menuShortcut = GraphicsEnvironment.isHeadless() ? java.awt.event.InputEvent.CTRL_DOWN_MASK
                 : Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         String runShortcut = (menuShortcut & java.awt.event.InputEvent.META_DOWN_MASK) != 0 ? "⌘Enter" : "Ctrl+Enter";
-        runBtn = DatabaseUi.action("Run", AllIcons.Actions.Execute, "Run selection or query (" + runShortcut + ")");
+        String runAllShortcut = runShortcut.startsWith("⌘") ? "⇧⌘Enter" : "Ctrl+Shift+Enter";
+        runBtn = DatabaseUi.action("Run", AllIcons.Actions.Execute, "Run the selection, or the statement at the caret (" + runShortcut + ")");
         runBtn.addActionListener(e -> executeCurrentSql());
+        runAllBtn = DatabaseUi.action("Run All", AllIcons.Actions.RunAll, "Run every statement in order, up to the first that fails (" + runAllShortcut + ")");
+        runAllBtn.addActionListener(e -> executeAll());
         cancelBtn = DatabaseUi.action("Stop", Icons.STOP, "Stop the running query");
         cancelBtn.setEnabled(false);
         cancelBtn.addActionListener(e -> cancelExecution());
@@ -121,7 +133,7 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         clearBtn.addActionListener(e -> input.setText(""));
         JButton scriptBtn = DatabaseUi.action("Script…", Icons.SQL_FILE, "Run a SQL script file against this database");
         scriptBtn.addActionListener(e -> com.segfault03.ideadb.dialog.SqlScriptDialog.show(project, config, activeDatabase));
-        JComponent toolbar = DatabaseActionToolbar.create(this, "SQL actions", runBtn, cancelBtn, null,
+        JComponent toolbar = DatabaseActionToolbar.create(this, "SQL actions", runBtn, runAllBtn, cancelBtn, null,
                 clearBtn, scriptBtn, null, DatabaseActionToolbar.picker("Database", databaseCombo));
         heading.add(toolbar, BorderLayout.NORTH);
 
@@ -182,13 +194,14 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
             input = new SwingSqlInput(editorArea, editorScroll);
             editorView = editorScroll;
         }
+        input.onChange(() -> { script = null; textVersion++; });
         input.onChange(this::updateRunEnabled);
         input.onChange(this::clearRefusal);
         input.onCaretMoved(this::updateRunEnabled);
         updateRunEnabled();
 
-        // Keyboard Shortcut: Ctrl+Enter / Cmd+Enter to Run
         input.registerShortcut(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, menuShortcut), this::executeCurrentSql);
+        input.registerShortcut(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, menuShortcut | java.awt.event.InputEvent.SHIFT_DOWN_MASK), this::executeAll);
 
         JPanel queryPanel = new JPanel(new WidthAwareBorderLayout());
         JPanel queryCaption = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(8), JBUI.scale(4)));
@@ -196,7 +209,7 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         JBLabel queryTitle = new JBLabel("SQL query");
         queryTitle.setFont(queryTitle.getFont().deriveFont(Font.BOLD));
         queryCaption.add(queryTitle);
-        JBLabel shortcutHint = new WrappingLabel(runShortcut + " · Run selection or query");
+        JBLabel shortcutHint = new WrappingLabel(runShortcut + " · Run statement, " + runAllShortcut + " · Run all");
         shortcutHint.setForeground(DatabaseUi.SECONDARY_TEXT);
         queryCaption.add(shortcutHint);
         queryPanel.add(queryCaption, BorderLayout.NORTH);
@@ -322,34 +335,41 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
     private void runPendingIfReady() {
         if (!runWhenReady || running || loadingDatabases || disposed) return;
         runWhenReady = false;
-        executeCurrentSql();
+        executeAll();
     }
 
-    private void executeCurrentSql() {
-        if (running || loadingDatabases || disposed) return;
-        String sql = currentSql();
+    /** Runs the selection, or the statement at the caret. */
+    private void executeCurrentSql() { execute(currentTarget()); }
 
-        if (!hasExecutableSql(sql)) {
-            return;
-        }
+    private void executeAll() {
+        String text = input.text();
+        execute(target(text, 0, text.length()));
+    }
 
+    /** The gutter icon's click: the caret goes to the statement, so the frame and the next Run follow. */
+    private void runStatementAt(int offset) {
+        SqlStatementRange statement = script().at(offset);
+        if (running || loadingDatabases || disposed || statement == null) return;
+        input.select(statement.start(), statement.start());
+        execute(target(statement));
+    }
+
+    private void execute(@org.jetbrains.annotations.Nullable Target target) {
+        if (running || loadingDatabases || disposed || target == null) return;
         clearRefusal();
-        int start = runStart();
-        var profile = com.segfault03.ideadb.sql.dialect.SqlDialects.of(config.getType());
-        List<SqlMissingWhere.Finding> open = SqlMissingWhere.find(sql, profile);
-        if (open.isEmpty()) { fillAndRun(sql, start); return; }
-        int line = 1 + (int) input.text().substring(0, start).chars().filter(c -> c == '\n').count();
-        boolean script = SqlStatementRange.inSelection(sql, 0, sql.length(), profile).size() > 1;
-        refuse(SqlMissingWhere.message(open, sql, line, script), Map.of("Run Anyway", () -> { clearRefusal(); fillAndRun(sql, start); }));
+        List<SqlMissingWhere.Finding> open = SqlMissingWhere.find(target.sql(), profile());
+        if (open.isEmpty()) { fillAndRun(target); return; }
+        refuse(SqlMissingWhere.message(open, target.sql(), script().line(target.start()), script().statements().size() > 1),
+                Map.of("Run Anyway", () -> { clearRefusal(); fillAndRun(target); }));
     }
 
     /** Asks for the values of the parameters, when there are any, then runs. */
-    private void fillAndRun(String sql, int start) {
+    private void fillAndRun(Target target) {
         if (running || loadingDatabases || disposed) return;
-        SqlConsoleParameters parameters = SqlConsoleParameters.of(sql, config);
+        SqlConsoleParameters parameters = SqlConsoleParameters.of(target.sql(), config);
         if (parameters.error() != null) refuse(parameters.error(), Map.of());
-        else if (parameters.isEmpty()) run(sql, sql);
-        else parameters.ask(project, input, start, filled -> run(sql, filled));
+        else if (parameters.isEmpty()) run(target, target.sql());
+        else parameters.ask(project, input, target.start(), filled -> run(target, filled));
     }
 
     /** Says why the query was not run; the message goes once the query or its database changes. */
@@ -364,82 +384,127 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         if (statusLabel != null && NOT_RUN.equals(statusLabel.getText())) DatabaseUi.status(statusLabel, "Ready", DatabaseUi.Tone.NORMAL);
     }
 
-    /** @param written the query as the user wrote it, for the history; {@code finalSql} has the parameter values in it */
-    private void run(String written, String finalSql) {
+    /** @param finalSql the target's SQL with the parameter values in it; the history keeps it as written */
+    private void run(Target target, String finalSql) {
         if (running || loadingDatabases || disposed) return;
         final String database = activeDatabase;
         final DataService.QueryOptions options = new DataService.QueryOptions((Integer) resultLimit.getSelectedItem(),60,100);
-        final com.segfault03.ideadb.service.QueryExecution current = new com.segfault03.ideadb.service.QueryExecution();
+        final ConsoleRun current = new ConsoleRun(target, statementsOf(target, finalSql), script().statements().size() > 1, textVersion);
         execution = current;
         setRunning(true);
-        DatabaseUi.status(statusLabel, "Running query…", DatabaseUi.Tone.BUSY);
+        showRunning(current, 0);
 
         // Record history
-        if (!queryHistory.contains(written)) {
-            queryHistory.add(0, written);
+        if (!queryHistory.contains(target.sql())) {
+            queryHistory.add(0, target.sql());
             if (queryHistory.size() > 25) queryHistory.remove(queryHistory.size() - 1);
             updateHistoryCombo();
         }
 
         tasks.submit(() -> {
-            try {
-                QueryResult result = session.executeQuery(database, finalSql, options, current);
-                final boolean connectionLost = result.isCancelled() && session.discardInvalidConnection();
-                // Arbitrary SQL can change other namespaces, return rows from DML, or call procedures.
-                // Read fresh metadata/data after completion rather than guessing targets from SQL text.
-                // A failed/cancelled script may also have committed earlier statements.
-                if (current.mayHaveChangedData())
-                    com.segfault03.ideadb.service.DatabaseChangeListener.publish(
-                            com.segfault03.ideadb.service.DatabaseChange.connection(config.getId()));
-
-                SwingUtilities.invokeLater(() -> {
-                    if (disposed) return;
-                    execution = null;
-                    setRunning(false);
-                    if (result.isCancelled()) {
-                        showQueryCancellation(result.getExecutionTimeMs(), connectionLost);
-                    } else if (result.hasError()) {
-                        showQueryError(result.getError(), result.getExecutionTimeMs());
-                    } else if (result.isResultSet()) {
-                        messagesArea.setText(result.getMessage());
-                        messagesArea.setForeground(NORMAL_MSG_COLOR);
-
-                        // Populate results table
-                        resultsModel.setResult(result);
-
-                        resultsTable.sizeColumnsToContent();
-
-                        resultsTabs.setToolTipTextAt(0, null);
-                        resultsTabs.setTitleAt(0, "Results (" + result.getRows().size() + ")");
-                        resultsTabs.setSelectedIndex(0); // Switch to Results tab
-                        DatabaseUi.status(statusLabel,
-                                QueryResult.formatRowCount(result.getRows().size()) + (result.isTruncated() ? " · Limit reached" : " · " + result.getExecutionTimeMs() + " ms"),
-                                result.isTruncated() ? DatabaseUi.Tone.WARNING : DatabaseUi.Tone.SUCCESS);
-                        statusLabel.setToolTipText(result.getMessage());
-                    } else {
-                        messagesArea.setText(result.getMessage());
-                        messagesArea.setForeground(NORMAL_MSG_COLOR);
-                        resultsTabs.setSelectedIndex(1);
-                        DatabaseUi.status(statusLabel, QueryResult.formatRowCount(result.getAffectedRows()) + " affected · " + result.getExecutionTimeMs() + " ms", DatabaseUi.Tone.SUCCESS);
-                    }
-                    if (current.wasConnectionDiscarded() && !config.isAutoCommit()) {
-                        messagesArea.append("\n\nThe previous connection closed. Any uncommitted work in that session was lost.");
-                        if (!result.hasError() && !result.isCancelled())
-                            DatabaseUi.status(statusLabel, statusLabel.getText() + " · Previous uncommitted work lost", DatabaseUi.Tone.WARNING);
-                    }
-                });
-            } catch (Exception ex) {
-                SwingUtilities.invokeLater(() -> {
-                    if (disposed) return;
-                    execution = null;
-                    setRunning(false);
-                    if (current.isCancellationRequested()) showQueryCancellation(-1);
-                    else showQueryError(ex.getMessage(), -1);
-                    if (current.wasConnectionDiscarded() && !config.isAutoCommit())
-                        messagesArea.append("\n\nThe previous connection closed. Any uncommitted work in that session was lost.");
-                });
+            int count = current.statements.size();
+            QueryResult result = null;
+            for (int i = 0; i < count; i++) {
+                final int index = i;
+                var statement = current.next();
+                if (statement == null) { result = QueryResult.forCancellation(-1); current.failed = i; break; }
+                if (i > 0) SwingUtilities.invokeLater(() -> showRunning(current, index));
+                try {
+                    // The namespace is chosen once, so a statement that changes it does so for the ones after it.
+                    result = session.executeQuery(i == 0 ? database : null, current.statements.get(i), options, statement);
+                    current.connectionLost = result.isCancelled() && session.discardInvalidConnection();
+                } catch (Exception failure) {
+                    result = statement.isCancellationRequested() ? QueryResult.forCancellation(-1)
+                            : QueryResult.forError(java.util.Objects.requireNonNullElse(failure.getMessage(), failure.toString()), -1);
+                }
+                current.changedData |= statement.mayHaveChangedData();
+                current.connectionDiscarded |= statement.wasConnectionDiscarded();
+                if (result.isCancelled() || result.hasError()) { current.failed = i; break; }
+                current.succeeded(i, result);
+                SwingUtilities.invokeLater(() -> { if (!disposed && current.version == textVersion) input.flash(target.statement(index)); });
             }
+            // Arbitrary SQL can change other namespaces, return rows from DML, or call procedures.
+            // Read fresh metadata/data after completion rather than guessing targets from SQL text.
+            // A failed/cancelled script may also have committed earlier statements.
+            if (current.changedData)
+                com.segfault03.ideadb.service.DatabaseChangeListener.publish(
+                        com.segfault03.ideadb.service.DatabaseChange.connection(config.getId()));
+            final QueryResult last = result;
+            SwingUtilities.invokeLater(() -> {
+                if (disposed) return;
+                execution = null;
+                setRunning(false);
+                showOutcome(current, last);
+            });
         });
+    }
+
+    /** What is sent, one by one. Values are written in as typed, so a text cut into one statement stays one. */
+    private List<String> statementsOf(Target target, String finalSql) {
+        SqlConsoleText text = split(finalSql);
+        List<String> statements = text.statements().stream().map(text::text).toList();
+        return statements.isEmpty() || target.statements().size() == 1 && statements.size() > 1 ? List.of(finalSql) : statements;
+    }
+
+    private void showRunning(ConsoleRun current, int index) {
+        if (disposed || execution != current) return;
+        current.index = index;
+        scheduleMarks();
+        if (current.cancelled) return; // the footer says it is cancelling
+        String line = "line " + current.line(index);
+        DatabaseUi.status(statusLabel, current.statements.size() > 1 ? "Running statement " + (index + 1) + " of " + current.statements.size() + " on " + line + "…"
+                : current.numbered ? "Running statement on " + line + "…" : "Running query…", DatabaseUi.Tone.BUSY);
+    }
+
+    private void showOutcome(ConsoleRun current, QueryResult result) {
+        boolean several = current.statements.size() > 1;
+        String prefix = current.numbered && !several ? "Line " + current.line(0) + " · " : "";
+        if (result.isCancelled()) {
+            showQueryCancellation(result.getExecutionTimeMs(), current.connectionLost);
+        } else if (result.hasError()) {
+            showQueryError(result.getError(), result.getExecutionTimeMs());
+            if (current.numbered || several)
+                DatabaseUi.status(statusLabel, "Line " + current.line(current.failed) + " failed · See Messages for details", DatabaseUi.Tone.ERROR);
+        } else {
+            messagesArea.setText(several ? String.join("\n", current.done) : result.getMessage());
+            messagesArea.setForeground(NORMAL_MSG_COLOR);
+            resultsTabs.setSelectedIndex(current.rows != null ? 0 : 1);
+            boolean truncated = current.rows != null && current.rows.isTruncated();
+            String text = several ? current.statements.size() + " statements" + (truncated ? " · Limit reached" : " · " + current.elapsedMs + " ms")
+                    : prefix + (truncated ? QueryResult.formatRowCount(result.getRows().size()) + " · Limit reached" : summary(result));
+            DatabaseUi.status(statusLabel, text, truncated ? DatabaseUi.Tone.WARNING : DatabaseUi.Tone.SUCCESS);
+            statusLabel.setToolTipText(current.rows == null ? null : current.rows.getMessage());
+        }
+        if (current.rows != null) showRows(current.rows);
+        if (several && current.failed >= 0) {
+            int left = current.statements.size() - current.failed - 1;
+            messagesArea.insert("Line " + current.line(current.failed) + " · ", 0);
+            if (!current.done.isEmpty()) messagesArea.append("\n\nRan before it:\n" + String.join("\n", current.done));
+            if (left > 0) messagesArea.append("\n\nNot run: " + left + (left == 1 ? " statement" : " statements") + " after it");
+            // The statement to mend is the one the frame and the next Run should be on.
+            if (result.hasError() && current.version == textVersion) {
+                int start = current.target.statement(current.failed).start();
+                input.select(start, start);
+            }
+        }
+        messagesArea.setCaretPosition(0);
+        if (current.connectionDiscarded && !config.isAutoCommit()) {
+            messagesArea.append("\n\nThe previous connection closed. Any uncommitted work in that session was lost.");
+            if (!result.hasError() && !result.isCancelled())
+                DatabaseUi.status(statusLabel, statusLabel.getText() + " · Previous uncommitted work lost", DatabaseUi.Tone.WARNING);
+        }
+    }
+
+    private void showRows(QueryResult result) {
+        resultsModel.setResult(result);
+        resultsTable.sizeColumnsToContent();
+        resultsTabs.setToolTipTextAt(0, null);
+        resultsTabs.setTitleAt(0, "Results (" + result.getRows().size() + ")");
+    }
+
+    private static String summary(QueryResult result) {
+        return (result.isResultSet() ? QueryResult.formatRowCount(result.getRows().size()) : QueryResult.formatRowCount(result.getAffectedRows()) + " affected")
+                + " · " + result.getExecutionTimeMs() + " ms";
     }
 
     private void showQueryError(String error, long elapsedMs) {
@@ -483,27 +548,76 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
         resultLimit.setEnabled(!running);
     }
 
-    private String currentSql() {
+    private com.segfault03.ideadb.sql.dialect.SqlDialectProfile profile() {
+        return com.segfault03.ideadb.sql.dialect.SqlDialects.of(config.getType());
+    }
+
+    private SqlConsoleText script() {
+        if (script == null) script = split(input.text());
+        return script;
+    }
+
+    private SqlConsoleText split(String sql) {
+        SqlConsoleText text = SqlConsoleText.of(sql, profile());
+        // MySQL runs /*! ... */, which the lexer reads as a comment.
+        return text.statements().isEmpty() && hasExecutableSql(sql) ? new SqlConsoleText(sql, List.of(new SqlStatementRange(0, sql.length()))) : text;
+    }
+
+    /** What Run takes now, or null when there is nothing to run. */
+    private Target currentTarget() {
         String text = input.text();
         // Document listeners may run before the caret is clamped after a replacement.
         int start = Math.min(input.selectionStart(), text.length());
         int end = Math.min(input.selectionEnd(), text.length());
-        String selected = text.substring(start, end);
-        return selected.isBlank() ? text.trim() : selected.trim();
+        if (!text.substring(start, end).isBlank()) return target(text, start, end);
+        SqlStatementRange statement = script().at(input.caretOffset());
+        return statement == null ? null : target(statement);
     }
 
-    /** Where {@link #currentSql} starts in the editor. */
-    private int runStart() {
+    private Target target(SqlStatementRange statement) { return new Target(script().text(statement), statement.start(), List.of(statement)); }
+
+    /** Every statement in a part of the text. */
+    private Target target(String text, int from, int to) {
+        String sql = text.substring(from, to);
+        int start = from;
+        while (start < to && text.charAt(start) <= ' ') start++; // what trim() drops
+        SqlConsoleText part = split(sql.trim());
+        if (part.statements().isEmpty()) return null;
+        int moved = start;
+        return new Target(part.sql(), start, part.statements().stream()
+                .map(range -> new SqlStatementRange(range.start() + moved, range.end() + moved)).toList());
+    }
+
+    private boolean hasSelection() {
         String text = input.text();
-        int start = Math.min(input.selectionStart(), text.length());
-        if (text.substring(start, Math.min(input.selectionEnd(), text.length())).isBlank()) start = 0;
-        while (start < text.length() && text.charAt(start) <= ' ') start++; // what trim() drops
-        return start;
+        return !text.substring(Math.min(input.selectionStart(), text.length()), Math.min(input.selectionEnd(), text.length())).isBlank();
     }
 
     private void updateRunEnabled() {
-        runBtn.setEnabled(!running && !loadingDatabases && !disposed && hasExecutableSql(currentSql()));
+        boolean ready = !running && !loadingDatabases && !disposed;
+        runBtn.setText(hasSelection() ? "Run Selection" : "Run");
+        runBtn.setEnabled(ready && currentTarget() != null);
+        runAllBtn.setEnabled(ready && script().statements().size() > 1);
         clearBtn.setEnabled(!running && !disposed && !input.text().isEmpty());
+        scheduleMarks();
+    }
+
+    /** After the event that asked for it: a change of the text is not yet through the editor while its listeners run. */
+    private void scheduleMarks() {
+        if (marksPending) return;
+        marksPending = true;
+        SwingUtilities.invokeLater(() -> {
+            marksPending = false;
+            if (!disposed) showMarks();
+        });
+    }
+
+    private void showMarks() {
+        List<SqlStatementRange> statements = script().statements();
+        ConsoleRun current = execution;
+        input.showStatements(new SqlInput.StatementMarks(statements,
+                statements.size() > 1 && !hasSelection() ? script().at(input.caretOffset()) : null,
+                current != null && current.version == textVersion ? current.target.statement(current.index) : null, runAt));
     }
 
     /** Introductory comments and empty statement separators are not a query. */
@@ -528,6 +642,72 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
             cancelBtn.setEnabled(false);
             if (!disposed) DatabaseUi.status(statusLabel, "Cancelling query… · Waiting for the driver", DatabaseUi.Tone.BUSY);
             com.intellij.openapi.application.ApplicationManager.getApplication().executeOnPooledThread(current::cancel);
+        }
+    }
+
+    /**
+     * What one press of Run takes.
+     *
+     * @param start      where {@code sql} starts in the console
+     * @param statements the statements in it, by their place in the console
+     */
+    private record Target(String sql, int start, List<SqlStatementRange> statements) {
+        /** The values written in for parameters can add statements; they count as the last one written. */
+        SqlStatementRange statement(int index) { return statements.get(Math.min(index, statements.size() - 1)); }
+    }
+
+    /** One press of Run at work: its statements go one at a time on the console's session, up to the first that fails. */
+    private final class ConsoleRun {
+        final Target target;
+        final List<String> statements;
+        /** Whether the console holds other statements, so messages say which one they are about. */
+        final boolean numbered;
+        final int version;
+        private final List<Integer> lines;
+        /** EDT only: the statement shown as running. */
+        int index;
+        // Written by the background task, read on the EDT once it is over.
+        final List<String> done = new ArrayList<>();
+        QueryResult rows;
+        long elapsedMs;
+        int failed = -1;
+        boolean changedData, connectionDiscarded, connectionLost;
+        private com.segfault03.ideadb.service.QueryExecution statement;
+        private volatile boolean cancelled;
+
+        ConsoleRun(Target target, List<String> statements, boolean numbered, int version) {
+            this.target = target;
+            this.statements = statements;
+            this.numbered = numbered;
+            this.version = version;
+            this.lines = target.statements().stream().map(range -> script().line(range.start())).toList();
+        }
+
+        int line(int index) { return lines.get(Math.min(index, lines.size() - 1)); }
+
+        void succeeded(int index, QueryResult result) {
+            done.add("Line " + line(index) + " · " + summary(result) + (result.isTruncated() ? " · Limit reached" : ""));
+            elapsedMs += result.getExecutionTimeMs();
+            if (result.isResultSet()) rows = result;
+        }
+
+        /** The next statement's cancel handle, or null once the run is cancelled. */
+        synchronized com.segfault03.ideadb.service.QueryExecution next() {
+            if (cancelled) return null;
+            return statement = statement == null ? new com.segfault03.ideadb.service.QueryExecution() : com.segfault03.ideadb.service.QueryExecution.following();
+        }
+
+        synchronized boolean requestCancellation() {
+            if (cancelled) return false;
+            cancelled = true;
+            if (statement != null) statement.requestCancellation();
+            return true;
+        }
+
+        void cancel() {
+            com.segfault03.ideadb.service.QueryExecution active;
+            synchronized (this) { active = statement; }
+            if (active != null) active.cancel();
         }
     }
     @Override public void close() {

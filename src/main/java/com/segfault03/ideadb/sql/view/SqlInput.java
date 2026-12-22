@@ -1,11 +1,14 @@
 package com.segfault03.ideadb.sql.view;
 
+import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import java.awt.Rectangle;
+import java.util.List;
+import java.util.function.IntConsumer;
 
 /**
  * A place where the user writes SQL in the plugin's own UI: the console, or the WHERE and ORDER BY fields of a table.
@@ -52,6 +55,20 @@ public interface SqlInput {
 
     /** A line's rectangle and the part in view, both in the coordinates of {@code component}. */
     record Place(@NotNull JComponent component, @NotNull Rectangle line, @NotNull Rectangle visible) {}
+
+    /** Shows what can run. A plain text component shows nothing. */
+    void showStatements(@NotNull StatementMarks marks);
+
+    /** Tints a statement that has just run. A plain text component shows nothing. */
+    void flash(@NotNull SqlStatementRange statement);
+
+    /**
+     * @param framed  the statement Run takes, or null to frame none
+     * @param running the statement running now, or null
+     * @param runAt   runs the statement at an offset; the same object every time
+     */
+    record StatementMarks(@NotNull List<SqlStatementRange> statements, @Nullable SqlStatementRange framed, @Nullable SqlStatementRange running,
+                          @NotNull IntConsumer runAt) {}
 
     /** The namespace unqualified names resolve to, for an input that works on a database chosen elsewhere. */
     void setNamespace(@Nullable String namespace);

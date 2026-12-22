@@ -11,7 +11,7 @@ import java.util.Set;
  * and fade it over 400 ms with ease-out-quart, so a large paste is easy to find. Nothing moves, so reduced motion
  * keeps the same tint and fade (see {@link ConnectionArrival}). A new paste replaces the previous one.
  */
-final class PasteArrival {
+public final class PasteArrival {
     static final String PROPERTY = "lattice.grid.pasteArrival";
     private static final long HOLD_MS = 200, FADE_MS = 400;
     private static final float TINT = 0.22f;
@@ -50,7 +50,8 @@ final class PasteArrival {
         return tint <= 0 ? base : blend(base, ConnectionArrival.ACCENT, tint);
     }
 
-    static float tint(long ms) {
+    /** The tint's opacity {@code ms} after it started. */
+    public static float tint(long ms) {
         if (ms <= HOLD_MS) return TINT;
         float progress = Math.min(1f, (ms - HOLD_MS) / (float) FADE_MS);
         return TINT * (float) Math.pow(1f - progress, 4);

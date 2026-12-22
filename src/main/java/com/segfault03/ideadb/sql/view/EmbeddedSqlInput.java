@@ -31,7 +31,9 @@ import com.intellij.util.ui.JBUI;
 import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.sql.binding.SqlEmbeddedBinding;
 import com.segfault03.ideadb.sql.card.SqlCardAnchor;
+import com.segfault03.ideadb.sql.card.SqlRunMarks;
 import com.segfault03.ideadb.sql.lang.LatticeSqlFileType;
+import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import com.segfault03.ideadb.sql.settings.SqlEditorSettings;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -58,6 +60,9 @@ public final class EmbeddedSqlInput implements SqlInput {
     /** Keeps the document and the file bound to each other. */
     private final PsiFile psiFile;
     private final List<Runnable> caretListeners = new ArrayList<>();
+    /** The marks of the present editor and what they show, which an editor made later shows too. */
+    private @Nullable SqlRunMarks runMarks;
+    private @Nullable StatementMarks statementMarks;
     private int pendingCaret = -1;
     private int pendingStart = -1;
     private int pendingEnd = -1;
@@ -101,7 +106,7 @@ public final class EmbeddedSqlInput implements SqlInput {
             editor.getSettings().setAdditionalLinesCount(0);
             editor.getSettings().setAdditionalColumnsCount(0);
             editor.getSettings().setFoldingOutlineShown(false);
-            editor.getSettings().setLineMarkerAreaShown(false);
+            editor.getSettings().setLineMarkerAreaShown(multiLine);
             editor.getSettings().setTabSize(4);
             editor.getSettings().setCaretRowShown(multiLine);
             if (multiLine) {
@@ -119,6 +124,9 @@ public final class EmbeddedSqlInput implements SqlInput {
             if (pendingCaret >= 0) editor.getCaretModel().moveToOffset(Math.min(pendingCaret, document.getTextLength()));
             if (pendingStart >= 0) editor.getSelectionModel().setSelection(Math.min(pendingStart, document.getTextLength()), Math.min(pendingEnd, document.getTextLength()));
             validation.attach(editor);
+            if (runMarks != null) runMarks.dispose();
+            runMarks = new SqlRunMarks(editor);
+            if (statementMarks != null) runMarks.show(statementMarks);
         });
         field.setDisposedWith(disposable);
         this.pendingCaret = text.length();
@@ -220,10 +228,22 @@ public final class EmbeddedSqlInput implements SqlInput {
                 editor.getScrollingModel().getVisibleArea()));
     }
 
+    @Override public void showStatements(@NotNull StatementMarks marks) {
+        statementMarks = marks;
+        if (runMarks != null) ReadActions.compute(() -> { runMarks.show(marks); return null; });
+    }
+
+    @Override public void flash(@NotNull SqlStatementRange statement) {
+        if (runMarks != null) ReadActions.compute(() -> { runMarks.flash(statement); return null; });
+    }
+
     @Override public void setNamespace(@Nullable String namespace) {
         binding.namespace(namespace);
         validation.schedule();
     }
 
-    @Override public void dispose() { Disposer.dispose(disposable); }
+    @Override public void dispose() {
+        if (runMarks != null) runMarks.dispose();
+        Disposer.dispose(disposable);
+    }
 }

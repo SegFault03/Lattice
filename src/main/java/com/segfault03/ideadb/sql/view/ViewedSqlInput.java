@@ -1,5 +1,6 @@
 package com.segfault03.ideadb.sql.view;
 
+import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,6 +31,8 @@ public final class ViewedSqlInput implements SqlInput {
     @Override public void onSubmit(@NotNull Runnable action) { input.onSubmit(action); }
     @Override public void registerShortcut(@NotNull KeyStroke key, @NotNull Runnable action) { input.registerShortcut(key, action); }
     @Override public @NotNull Place placeOf(int offset) { return input.placeOf(offset); }
+    @Override public void showStatements(@NotNull StatementMarks marks) { input.showStatements(marks); }
+    @Override public void flash(@NotNull SqlStatementRange statement) { input.flash(statement); }
     @Override public void setNamespace(@Nullable String namespace) { input.setNamespace(namespace); }
     @Override public void dispose() { input.dispose(); }
 }

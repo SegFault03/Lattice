@@ -14,9 +14,9 @@ import java.util.Map;
  * ease-out-quart) over an accent tint that holds 200 ms, then fades over 400 ms. The IDE has no reduced-motion setting;
  * with a screen reader active or in a remote desktop session nothing moves: the tint shows at once and fades the same way.
  */
-final class ConnectionArrival {
+public final class ConnectionArrival {
     static final String PROPERTY = "lattice.explorer.arrival";
-    static final Color ACCENT = new JBColor(new Color(0x3574F0), new Color(0x548AF7));
+    public static final Color ACCENT = new JBColor(new Color(0x3574F0), new Color(0x548AF7));
     private static final long RISE_MS = 240, HOLD_MS = 200, FADE_MS = 400;
     private static final float TINT = 0.22f;
 

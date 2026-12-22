@@ -14,7 +14,15 @@ public final class QueryExecution {
     private final AtomicBoolean sqlStarted = new AtomicBoolean();
     private final AtomicBoolean queryOnly = new AtomicBoolean();
     private final AtomicBoolean connectionDiscarded = new AtomicBoolean();
+    private final boolean following;
     private final Object cancellationLock = new Object();
+    public QueryExecution() { this(false); }
+    private QueryExecution(boolean following) { this.following = following; }
+    /**
+     * One that continues a run on the same session. It never moves to a new connection, which would lack what the
+     * statements before it left: uncommitted work, the chosen namespace, session variables.
+     */
+    public static QueryExecution following() { return new QueryExecution(true); }
     /** Marks the request immediately; JDBC cancellation itself can run off the EDT. */
     public boolean requestCancellation() { return cancelled.compareAndSet(false, true); }
     public boolean isCancellationRequested() { return cancelled.get(); }
@@ -27,7 +35,7 @@ public final class QueryExecution {
     void markSqlStarted() { sqlStarted.set(true); }
     boolean prepareRetryBeforeSql() {
         synchronized (cancellationLock) {
-            if (cancelled.get() || sqlStarted.get() || statement.get() != null) return false;
+            if (following || cancelled.get() || sqlStarted.get() || statement.get() != null) return false;
             finishing.set(false);
             return true;
         }

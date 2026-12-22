@@ -41,6 +41,7 @@ public final class DatabaseActionToolbar {
         private final String label;
         // A copy of the control's state, taken on the EDT whenever it changes, so updates can run in the background.
         private volatile boolean enabled;
+        private volatile String text;
         private volatile String description;
         private volatile Icon icon;
         private volatile Icon disabledIcon;
@@ -53,7 +54,7 @@ public final class DatabaseActionToolbar {
             snapshot();
             source.addPropertyChangeListener(event -> {
                 switch (event.getPropertyName()) {
-                    case "enabled", "ToolTipText", "icon", "disabledIcon" -> snapshot();
+                    case "enabled", "text", "ToolTipText", "icon", "disabledIcon" -> snapshot();
                     default -> { }
                 }
             });
@@ -62,7 +63,7 @@ public final class DatabaseActionToolbar {
         private void snapshot() {
             enabled = source.isEnabled();
             description = source.getToolTipText();
-            if (source instanceof JButton button) { icon = button.getIcon(); disabledIcon = button.getDisabledIcon(); }
+            if (source instanceof JButton button) { text = button.getText(); icon = button.getIcon(); disabledIcon = button.getDisabledIcon(); }
         }
 
         @Override public ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.BGT; }
@@ -72,6 +73,7 @@ public final class DatabaseActionToolbar {
             presentation.setEnabled(enabled);
             presentation.setDescription(description);
             if (source instanceof JButton) {
+                presentation.setText(text);
                 presentation.setIcon(icon);
                 presentation.setDisabledIcon(disabledIcon);
             }

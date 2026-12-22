@@ -113,7 +113,7 @@ The SQL that Lattice itself shows follows the same support as a `.sql` file, for
 
 | Where | What it has |
 |---|---|
-| **SQL console** | Highlighting, completion, hover, [Reformat Code](#formatting) and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. `Ctrl+Enter` runs the selection or the whole text, after asking for the [parameter values](#parameters-in-the-console) |
+| **SQL console** | Highlighting, completion, hover, [Reformat Code](#formatting) and the checks of [Validation](#validation), against the connection and the database chosen in the console's picker; the findings are underlined as in a file and shown on hover. See [Running statements in the console](#running-statements-in-the-console) |
 | **WHERE and ORDER BY fields** of the table editor | Highlighting and completion. The field holds the end of `select * from <table> where ...` (or `order by ...`), so it completes the table's columns, functions and keywords; `Enter` applies the filter unless the completion popup is open |
 | **Create and Alter table preview**, **Generated SQL**, **parameter card** | Highlighting only, as these are generated and read-only |
 
@@ -167,18 +167,32 @@ Before a statement with parameters is run or explained, its card lifts into a fo
 
 Run, Explain and Run and Roll Back run the SQL with the values written in; nothing is bound.
 
+### Running statements in the console
+
+| Action | Windows, Linux | macOS | What it runs |
+|---|---|---|---|
+| **Run** | `Ctrl+Enter` | `Cmd+Enter` | The selection if there is one (the button then reads **Run Selection**), otherwise the statement at the caret |
+| **Run All** | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` | Every statement, in order |
+| Run icon in the gutter | | | The statement that starts on that line; the first one, when there are several |
+
+When the console holds several statements, a frame marks the one **Run** takes. With the caret between two statements that is the one above; before the first, it is the first. There is no frame around a single statement or while text is selected.
+
+Statements are sent one at a time on the console's own session, so a `SET` or `USE` in one applies to the ones after it in the same run. A run stops at the first statement that fails or when you press **Stop**: the statements before it keep their effect and the ones after it are not run. After a failure in a run of several, the caret goes to the statement that failed. **Messages** lists what each one did, by line, and **Results** shows the rows of the last query. While a statement runs, a spinner takes the place of its gutter icon; once it has run, it is tinted for a moment.
+
+The body of a stored routine (`CREATE FUNCTION`, `PROCEDURE`, `TRIGGER` or `EVENT` with `BEGIN ... END`) is one statement, with or without MySQL's `DELIMITER` lines. In the plain text field used without SQL editor support, the shortcuts work the same, without frame and icons.
+
 #### Parameters in the console
 
 The console asks the same way: running text with `?`, `:name` or `$1` opens the card over the query, and **Enter** runs it with the values written in. The console's text and its history keep the query as written, so running it again asks again.
 
-- When several statements run at once, the card shows only those with parameters, and the whole text runs. A `:name` or `$1` is one value throughout; each `?` is its own.
+- The card asks only about what is about to run. When several statements run at once, it shows only those with parameters, and the whole text runs. A `:name` or `$1` is one value throughout; each `?` is its own.
 - In PostgreSQL a `?` after a value is the jsonb operator (`data ? 'key'`) and a `?` anywhere else (`id = ?`) is a parameter.
 - A statement that mixes positional and named parameters is not run, and a banner over the results says so.
 - Values are remembered per connection, in the project's workspace file.
 
 #### UPDATE or DELETE without WHERE
 
-The console does not run an `UPDATE` or `DELETE` that has no `WHERE` straight away. A banner over the results names the table, and the line when several statements run, and the footer shows **Not run**. **Run Anyway** runs the text (asking for parameter values first, if it has any); changing the query or the database removes the banner. Running the same text again warns again.
+The console does not run an `UPDATE` or `DELETE` that has no `WHERE` straight away. Only the statements about to run are checked. A banner over the results names the table, and the line when the console holds several statements, and the footer shows **Not run**. **Run Anyway** runs the text (asking for parameter values first, if it has any); changing the query or the database removes the banner. Running the same text again warns again.
 
 - `WHERE TRUE`, `LIMIT` and `FETCH FIRST` count as bounds, so writing `WHERE TRUE` says every row is meant.
 - Statements inside a `WITH` and under `EXPLAIN ANALYZE` are checked too. A plain `EXPLAIN`, `FOR UPDATE`, `ON DELETE CASCADE`, upserts and `MERGE` are not warned about.

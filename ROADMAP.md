@@ -102,7 +102,7 @@ In-editor SQL actions come first (owner, 2026-12-22): T2.9 to T2.11 lead the mil
 - [x] T2.11 Brace matching: parentheses, brackets and quotes, with auto-close and jump to the matching brace (S)
 - [x] T2.14 Warn before running `UPDATE` or `DELETE` without `WHERE` in the console (S)
 - [x] T2.15 Ask for `?`, `:name` and `$1` parameter values when the console runs a statement, reusing the parameter card (S)
-- [ ] T2.2 Run current statement / selection / all, with statement highlighting and gutter run icons in the console (M)
+- [ ] T2.2 (built 2026-12-22, awaiting acceptance) Run current statement / selection / all, with statement highlighting and gutter run icons in the console (M)
 - [ ] T2.1 Console on the `GridView`: one result tab per statement, pin results, compare (L)
 - [ ] T2.3 Manual transaction mode: Commit/Rollback buttons, pending-transaction indicator, warn on close (M)
 - [ ] T2.4 Searchable query history across consoles and projects; favorites/snippets (M)

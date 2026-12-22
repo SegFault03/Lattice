@@ -84,7 +84,7 @@ final class SqlCardPass extends TextEditorHighlightingPass {
         if (controller != null) controller.cardsChanged();
     }
 
-    private static void dispose(RangeHighlighter highlighter) {
+    static void dispose(RangeHighlighter highlighter) {
         List<RangeMarker> segments = highlighter.getUserData(SEGMENTS);
         if (segments != null) segments.forEach(RangeMarker::dispose);
         highlighter.dispose();

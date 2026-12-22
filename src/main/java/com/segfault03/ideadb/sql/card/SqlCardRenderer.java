@@ -22,14 +22,19 @@ import java.util.List;
  * background and the caret row, and then paints the selection inside the card again so selected SQL still shows.
  */
 final class SqlCardRenderer implements CustomHighlighterRenderer {
-    static final SqlCardRenderer INSTANCE = new SqlCardRenderer();
+    static final SqlCardRenderer INSTANCE = new SqlCardRenderer(false);
+    /** For an editor whose text starts right at the gutter: the card keeps to the text area and has its room at the right. */
+    static final SqlCardRenderer IN_CONSOLE = new SqlCardRenderer(true);
+    private static final int CONSOLE_ROOM = 6;
 
-    private SqlCardRenderer() {}
+    private final boolean inConsole;
+
+    private SqlCardRenderer(boolean inConsole) { this.inConsole = inConsole; }
 
     @Override public @NotNull CustomHighlighterOrder getOrder() { return CustomHighlighterOrder.AFTER_BACKGROUND; }
 
     @Override public void paint(@NotNull Editor editor, @NotNull RangeHighlighter highlighter, @NotNull Graphics g) {
-        Rectangle bounds = bounds(editor, highlighter);
+        Rectangle bounds = paintedBounds(editor, highlighter);
         if (bounds.isEmpty()) return;
         Color fill = SqlCardColors.fill(editor.getColorsScheme());
         Color border = SqlCardColors.border(editor.getColorsScheme(), Boolean.TRUE.equals(highlighter.getUserData(SqlCardPass.HOVERED)));
@@ -73,6 +78,14 @@ final class SqlCardRenderer implements CustomHighlighterRenderer {
         } finally {
             clipped.dispose();
         }
+    }
+
+    /** {@link #bounds}, within the text area for a console. */
+    @NotNull Rectangle paintedBounds(@NotNull Editor editor, @NotNull RangeHighlighter highlighter) {
+        Rectangle bounds = bounds(editor, highlighter);
+        if (!inConsole || bounds.isEmpty()) return bounds;
+        int left = Math.max(0, bounds.x);
+        return new Rectangle(left, bounds.y, bounds.x + bounds.width - left + CONSOLE_ROOM, bounds.height);
     }
 
     /** The card's rectangle in the editor's content component, from each visual line its segments cover. */

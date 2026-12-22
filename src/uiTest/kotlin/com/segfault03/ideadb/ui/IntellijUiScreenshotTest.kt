@@ -2720,6 +2720,28 @@ class IntellijUiScreenshotTest {
         runAnyway().single().click()
         waitUntil("Run Anyway ran the statement", 60_000) { consoleStatus.getText().contains("affected") }
 
+        // Of several statements Ctrl+Enter runs the one at the caret, the gutter icon its own, and Ctrl+Shift+Enter all of them.
+        withContext(OnDispatcher.EDT) {
+            consoleInput.setText("SELECT ID FROM ORDERS;\n\nUPDATE ORDERS\nSET STATUS = 'new'\nWHERE ID = 1;\n\nSELECT STATUS, COUNT(*)\nFROM ORDERS\nGROUP BY STATUS;\n")
+        }
+        consoleText.click()
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_HOME)
+        repeat(3) { pressKeys(KeyEvent.VK_DOWN) }
+        captureScreen(directory.resolve("sql-console-statement-framed.png"))
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        waitUntil("the statement at the caret ran", 60_000) { consoleStatus.getText().startsWith("Line 3 · 1 row affected") }
+        captureScreen(directory.resolve("sql-console-statement-ran.png"))
+        val gutter = console.x { byJavaClass("com.intellij.openapi.editor.impl.EditorGutterComponentImpl") }.waitFound()
+        gutter.click(Point(gutter.component.width - 14, 16))
+        waitUntil("the gutter icon ran its statement", 60_000) { consoleStatus.getText().startsWith("Line 1 · 2 rows") }
+        consoleText.click()
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_ENTER)
+        waitUntil("all statements ran", 60_000) { consoleStatus.getText().startsWith("3 statements") }
+        captureScreen(directory.resolve("sql-console-run-all.png"))
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_A)
+        waitUntil("Run names the selection") { console.xx { byVisibleText("Run Selection") }.list().any { it.component.isShowing() } }
+        captureScreen(directory.resolve("sql-console-run-selection.png"))
+
         // Explain: the card lifts with a field in place of each parameter, then HSQLDB's plan appears in the Dry Run tab.
         openFile(SQL_EDITOR_FILE)
         caretAt("SELECT ID")

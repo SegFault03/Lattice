@@ -1,5 +1,6 @@
 package com.segfault03.ideadb.sql.view;
 
+import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -88,6 +89,8 @@ public final class SwingSqlInput implements SqlInput {
         }
     }
 
+    @Override public void showStatements(@NotNull StatementMarks marks) {}
+    @Override public void flash(@NotNull SqlStatementRange statement) {}
     @Override public void setNamespace(@Nullable String namespace) {}
     @Override public void dispose() {}
 }
