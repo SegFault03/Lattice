@@ -68,7 +68,10 @@ Take Lattice from 0.2.0-alpha to 1.0 as the data tools layer for IntelliJ IDEA w
 ## Next
 - T1.10: three real-IDE defects fixed (section above); rerun on `c772cd7` plus the stricter 3.10.4 check (`24e54ea`) passed every driven step in light and dark, no ERROR lines (2026-12-14). Not driven: #3's one-column refusal, #13 font 2.0. Accepted by the owner 2026-12-14.
 - T1.11 value editors: accepted by the owner 2026-12-19 (concept A, Views in the Cell tab; final `b1fb674`). Real-IDE scenario `ui.valueEditors.only` passes every driven 3.11 step on Windows 11 / 2026.3 in light and dark; not driven: hex rows on a panel resize, font scale 2.0. Concept study and artifact deleted at the owner's request.
-- Next: T1.12 platform actions (R1).
+- T1.12 platform actions (R1): research done (6 products, JetBrains first) and three concepts published 2026-12-22, https://claude.ai/artifact/KdWCDSJs5h9BT74syoVCG9; waiting for the owner's pick (recommended: A One toolbar). Study: `python3 design/table-actions/render.py` paints the frames into `.temp/concepts/table-actions/raw/`.
+  - Shared by all concepts: every table editor command registered in `plugin.xml` and enabled only while a table editor has focus; menus and tooltips show the keymap's shortcut; auto-refresh becomes Refresh's drop-down. Proposed defaults (JetBrains' data editor): Commit Ctrl+Enter, Add Row Alt+Insert, Delete Rows Ctrl+Y, Revert Selected Ctrl+Alt+Z, Reload Ctrl+F5, pages Ctrl+Alt+Up/Down.
+  - Watch for: the Cell tab's own Ctrl+Enter (applies a draft) must win while a draft is open; those keys are also bound to editor, Generate, Refresh and VCS actions in the IDE keymap.
+- In-editor SQL actions added to milestone 0.4 at the owner's request (2026-12-22): T2.9 to T2.11 lead it, T2.12 and T2.13 follow the T2.8 spike.
 - Then the rest of milestone 0.3 in `ROADMAP.md` order.
 
 ## CI and debug builds
