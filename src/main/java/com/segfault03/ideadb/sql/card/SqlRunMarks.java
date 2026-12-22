@@ -104,7 +104,8 @@ public final class SqlRunMarks {
     public void flash(@NotNull SqlStatementRange statement) {
         if (editor.isDisposed() || statement.end() > editor.getDocument().getTextLength()) return;
         remove(tint);
-        tint = highlight(statement, HighlighterLayer.FIRST, new Tint());
+        // Of two highlighters that start together, the lower layer paints later: the tint must cover the opaque frame.
+        tint = highlight(statement, HighlighterLayer.FIRST - 2, new Tint());
         tintStarted = System.nanoTime();
         fade.start();
     }
