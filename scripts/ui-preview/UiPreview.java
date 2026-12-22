@@ -45,6 +45,11 @@ public final class UiPreview {
         field.setAccessible(true);
         return field.get(target);
     }
+    static void set(Object target, String name, Object value) throws Exception {
+        Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
+    }
     static void invoke(Object target, String name, Class<?>[] types, Object... values) throws Exception {
         Method method = target.getClass().getDeclaredMethod(name, types);
         method.setAccessible(true);
@@ -849,29 +854,38 @@ public final class UiPreview {
         method.setAccessible(true);
         return method.invoke(target);
     }
+    /** Shows what the statement at the caret came to, as the end of its run does. */
+    static void showResult(SqlQueryConsolePanel panel, QueryResult result) throws Exception {
+        Object target = invokeResult(panel, "currentTarget");
+        java.lang.reflect.Constructor<?> constructor = Class.forName(SqlQueryConsolePanel.class.getName() + "$ConsoleRun").getDeclaredConstructors()[0];
+        constructor.setAccessible(true);
+        Object run = constructor.newInstance(panel, target, List.of(invokeResult(target, "sql")), false, field(panel, "textVersion"));
+        Object results = field(panel, "results");
+        Method statements = run.getClass().getDeclaredMethod("results", String.class);
+        statements.setAccessible(true);
+        invoke(results, "start", new Class<?>[]{List.class}, statements.invoke(run, "shop"));
+        if (result.hasError()) set(run, "failed", 0);
+        else invoke(results, "succeeded", new Class<?>[]{int.class, QueryResult.class}, 0, result);
+        invoke(panel, "showOutcome", new Class<?>[]{run.getClass(), QueryResult.class}, run, result);
+    }
+    static DatabaseTable resultTable(SqlQueryConsolePanel panel) {
+        return com.intellij.util.ui.UIUtil.findComponentOfType(panel, DatabaseTable.class);
+    }
     static SqlQueryConsolePanel console() throws Exception {
         SqlQueryConsolePanel panel = new SqlQueryConsolePanel(null, config(DatabaseType.MYSQL), "shop", List.of("shop", "analytics"));
         panel.setSqlText("-- Active customers with an outstanding balance\nSELECT id, name, email, balance, status\nFROM customers\nWHERE status = 'active' AND balance > 0\nORDER BY balance DESC;\n");
-        com.segfault03.ideadb.model.ReadOnlyResultModel model = (com.segfault03.ideadb.model.ReadOnlyResultModel)field(panel, "resultsModel");
-        model.setDataVector(new Object[][]{
-                {1001L, "Amelia Brooks", "amelia@example.com", new java.math.BigDecimal("240.50"), "active"},
-                {1004L, "Noah Williams", null, new java.math.BigDecimal("240.50"), "active"},
-                {1007L, "Isabella Rossi", "isabella@example.com", new java.math.BigDecimal("240.50"), "active"},
-                {1010L, "Aiden Davis", "aiden@example.com", new java.math.BigDecimal("240.50"), "active"}
-        }, new Object[]{"id", "name", "email", "balance", "status"});
-        model.setResult(QueryResult.forResultSet(List.of("id", "name", "email", "balance", "status"),
-                List.of("BIGINT", "VARCHAR", "VARCHAR", "DECIMAL", "VARCHAR"),
-                java.util.stream.IntStream.range(0, model.getRowCount())
-                        .mapToObj(row -> java.util.stream.IntStream.range(0, model.getColumnCount())
-                                .mapToObj(column -> model.getValueAt(row, column)).toList()).toList(), 18)
+        java.math.BigDecimal balance = new java.math.BigDecimal("240.50");
+        showResult(panel, QueryResult.forResultSet(List.of("id", "name", "email", "balance", "status"),
+                List.of("BIGINT", "VARCHAR", "VARCHAR", "DECIMAL", "VARCHAR"), List.of(
+                        List.of(1001L, "Amelia Brooks", "amelia@example.com", balance, "active"),
+                        java.util.Arrays.asList(1004L, "Noah Williams", null, balance, "active"),
+                        List.of(1007L, "Isabella Rossi", "isabella@example.com", balance, "active"),
+                        List.of(1010L, "Aiden Davis", "aiden@example.com", balance, "active")), 18)
                 .withPrimaryKeyColumns(Set.of(0)).withForeignKeyColumns(Set.of(4)));
-        JTable table = (JTable)field(panel, "resultsTable");
+        JTable table = resultTable(panel);
         ((JScrollPane)table.getParent().getParent()).setColumnHeaderView(table.getTableHeader());
         int[] widths = {110, 220, 320, 150, 150};
         for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-        com.segfault03.ideadb.ui.DatabaseUi.status((JLabel)field(panel, "statusLabel"), "4 rows · 18 ms", com.segfault03.ideadb.ui.DatabaseUi.Tone.SUCCESS);
-        ((JTabbedPane)field(panel, "resultsTabs")).setTitleAt(0, "Results (4)");
-        ((JTextArea)field(panel, "messagesArea")).setText("Query completed successfully.\n4 rows returned in 18 ms.\n");
         return panel;
     }
     static void verifyControls(Container container) {
@@ -1462,7 +1476,7 @@ public final class UiPreview {
                 BorderLayout consoleLayout = (BorderLayout)console.getLayout();
                 verifyControls((Container)consoleLayout.getLayoutComponent(BorderLayout.NORTH));
                 verifyControls((Container)consoleLayout.getLayoutComponent(BorderLayout.SOUTH));
-                DatabaseTable results = (DatabaseTable)field(console, "resultsTable");
+                DatabaseTable results = resultTable(console);
                 verifyGrid(results, 1, 2);
                 invoke(console, "setRunning", new Class<?>[]{boolean.class}, true);
                 com.segfault03.ideadb.ui.DatabaseUi.status((JLabel)field(console, "statusLabel"), "Running query…", com.segfault03.ideadb.ui.DatabaseUi.Tone.BUSY);
@@ -1470,7 +1484,7 @@ public final class UiPreview {
                 invoke(console, "setRunning", new Class<?>[]{boolean.class}, false);
                 JTextArea consoleEditor = (JTextArea)field(console, "editorArea");
                 console.setSqlText(consoleEditor.getText().replace("WHERE status", "WHERE customer_status"));
-                invoke(console, "showQueryError", new Class<?>[]{String.class, long.class}, "Unknown column 'customer_status' in WHERE clause", 8L);
+                showResult(console, QueryResult.forError("Unknown column 'customer_status' in WHERE clause", 8L));
                 render(console, theme + "-sql-console-messages-1100", 1100, 620);
                 SqlQueryConsolePanel emptyConsole = new SqlQueryConsolePanel(null, config(DatabaseType.MYSQL), "shop", List.of("shop"));
                 emptyConsole.setSqlText("");
@@ -1478,10 +1492,10 @@ public final class UiPreview {
                 verifyConsoleActions();
                 SqlQueryConsolePanel nativeConsole = console();
                 nativeDelegates(nativeConsole);
-                ((DatabaseTable)field(nativeConsole, "resultsTable")).sizeColumnsToContent();
+                resultTable(nativeConsole).sizeColumnsToContent();
                 render(nativeConsole, theme + "-sql-console-native-1100", 1100, 620);
                 verifyControls((Container)((BorderLayout)nativeConsole.getLayout()).getLayoutComponent(BorderLayout.NORTH));
-                JTabbedPane nativeTabs = (JTabbedPane)field(nativeConsole, "resultsTabs");
+                JTabbedPane nativeTabs = com.intellij.util.ui.UIUtil.findComponentOfType(nativeConsole, JTabbedPane.class);
                 if (nativeTabs.getTabComponentAt(0) != null || nativeTabs.getTitleAt(0).isBlank())
                     throw new AssertionError("Native result tabs must use visible text titles");
                 TableDataEditorPanel nativeTable = table(false);

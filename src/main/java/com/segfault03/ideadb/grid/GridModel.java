@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -40,7 +41,7 @@ public final class GridModel {
     private static final String AUTO_TEXT = "(Auto)";
 
     private final DatabaseType dialect;
-    private final Function<String, ColumnMetadata> tableColumn;
+    private final BiFunction<Integer, String, ColumnMetadata> tableColumn;
     private List<String> columns = List.of();
     private List<String> types = List.of();
     private List<ColumnMetadata> columnMetadata = List.of();
@@ -57,6 +58,11 @@ public final class GridModel {
 
     /** {@code tableColumn} looks up the table's metadata for a result column name, or returns null. */
     public GridModel(DatabaseType dialect, Function<String, ColumnMetadata> tableColumn) {
+        this(dialect, (index, name) -> tableColumn.apply(name));
+    }
+
+    /** For the result of any query, where columns of several tables can share a name: {@code tableColumn} gets the place too. */
+    public GridModel(DatabaseType dialect, BiFunction<Integer, String, ColumnMetadata> tableColumn) {
         this.dialect = dialect;
         this.tableColumn = tableColumn;
     }
@@ -311,7 +317,7 @@ public final class GridModel {
             for (int column = 0; column < columns.size(); column++) {
                 CellValue value = values.get(column);
                 if (value == CellValue.DEFAULT) continue;
-                ColumnMetadata metadata = tableColumn.apply(columns.get(column));
+                ColumnMetadata metadata = tableColumn.apply(column, columns.get(column));
                 // Let the database generate the value.
                 if (metadata != null && metadata.isAutoIncrement() && (value == CellValue.NULL || value.equals(new CellValue.Present(AUTO_TEXT)))) continue;
                 insert.put(columns.get(column), convert(metadata, value));
@@ -332,7 +338,7 @@ public final class GridModel {
             Map<Integer, CellValue> cells = changes.edits().get(row.id());
             if (cells == null) continue;
             Map<String, Object> values = new LinkedHashMap<>();
-            cells.forEach((column, value) -> values.put(columns.get(column), convert(tableColumn.apply(columns.get(column)), value)));
+            cells.forEach((column, value) -> values.put(columns.get(column), convert(tableColumn.apply(column, columns.get(column)), value)));
             updates.add(new DataService.RowUpdate(values, RowIdentity.originalKeys(columns, objects(row.values()), primaryKeys)));
         }
         return new CommitPlan(List.copyOf(inserts), List.copyOf(updates), List.copyOf(deletes));
@@ -400,7 +406,7 @@ public final class GridModel {
     private void resolveColumns() {
         List<ColumnMetadata> resolved = new ArrayList<>();
         for (int i = 0; i < columns.size(); i++) {
-            ColumnMetadata metadata = tableColumn.apply(columns.get(i));
+            ColumnMetadata metadata = tableColumn.apply(i, columns.get(i));
             // A result column the table does not describe (an expression, say) edits as nullable text.
             if (metadata == null) metadata = new ColumnMetadata(columns.get(i), i < types.size() ? types.get(i) : "VARCHAR", java.sql.Types.VARCHAR, 0, 0, true, false, false, null);
             resolved.add(metadata);

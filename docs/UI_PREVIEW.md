@@ -423,6 +423,11 @@ drives the installed plugin's actions from the editor:
 | `sql-editor-status.png` | Lattice's status icon in the editor's inspection widget, with its details popup (connection, schema, Reload Schema) |
 | `sql-editor-parameters.png` | The statement's card lifted over the editor, with fields in place of `:status` and `:customer` and their type chips |
 | `sql-editor-send-to-console.png` | The console holds the literal SQL; nothing ran |
+| `sql-console-run-all.png` | A tab for each query of the run beside Summary, the first one open |
+| `sql-console-summary.png` | The caret in the `UPDATE` opens Summary on its line |
+| `sql-console-tab-chosen.png` | A clicked tab, with the caret and tint on its statement |
+| `sql-console-compare-with.png` | The Compare With menu offers the pinned result with the time it ran |
+| `sql-console-compare.png` | The pinned result and the new one in one grid |
 | `sql-editor-explain.png` | Remembered values fill the fields; the Dry Run tab shows HSQLDB's plan |
 | `sql-editor-rollback-confirm.png` | The confirmation lists the three caveats |
 | `sql-editor-rolled-back.png` | **Rolled back** with one row; JDBC confirms the table is unchanged |

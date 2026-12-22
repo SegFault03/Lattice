@@ -43,21 +43,24 @@ final class GridFindBar extends JPanel {
     private final JBCheckBox matchCase = new JBCheckBox("Match case");
     private final JBCheckBox matchingOnly = new JBCheckBox("Matching rows only");
     private final ActionLink searchAll;
+    /** What the bar searches: a page of the table, or the whole result of a query, which has no WHERE to search by. */
+    private final String scope;
     private final Color fieldBackground;
     private final TableModelListener modelChanged = event -> SwingUtilities.invokeLater(this::refresh);
     private List<int[]> matches = List.of();
 
-    /** {@code onSearchAll} receives the query and the match case choice when the link is used. */
+    /** {@code onSearchAll} receives the query and the match case choice when the link is used; null for a query's result. */
     GridFindBar(JTable table, GridTableModel model, TableRowSorter<TableModel> sorter, BiConsumer<String, Boolean> onSearchAll) {
         super(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
         this.table = table;
         this.model = model;
         this.sorter = sorter;
+        scope = onSearchAll == null ? "this result" : "this page";
         setBorder(JBUI.Borders.compound(JBUI.Borders.customLine(JBColor.border(), 1, 0, 0, 0), JBUI.Borders.empty(4, 8)));
         getAccessibleContext().setAccessibleName("Find in table");
         input.getTextEditor().setColumns(18);
-        input.getTextEditor().getAccessibleContext().setAccessibleName("Find in this page");
-        input.getTextEditor().putClientProperty("JTextField.placeholderText", "Find in this page");
+        input.getTextEditor().getAccessibleContext().setAccessibleName("Find in " + scope);
+        input.getTextEditor().putClientProperty("JTextField.placeholderText", "Find in " + scope);
         fieldBackground = input.getTextEditor().getBackground();
         count.getAccessibleContext().setAccessibleName("Find results");
         JButton previous = DatabaseUi.action("", AllIcons.Actions.PreviousOccurence, "Previous match (Shift+Enter)");
@@ -67,7 +70,7 @@ final class GridFindBar extends JPanel {
         next.addActionListener(event -> step(true));
         close.addActionListener(event -> close());
         matchCase.addActionListener(event -> refresh());
-        matchingOnly.setToolTipText("Hide the other rows on this page; rows with staged changes stay visible");
+        matchingOnly.setToolTipText(onSearchAll == null ? "Hide the other rows" : "Hide the other rows on this page; rows with staged changes stay visible");
         matchingOnly.addActionListener(event -> refresh());
         searchAll = new ActionLink("Search all rows with WHERE", (ActionEvent event) -> onSearchAll.accept(query(), matchCase.isSelected()));
         searchAll.setToolTipText("Search the text columns of every row with a WHERE condition");
@@ -138,7 +141,7 @@ final class GridFindBar extends JPanel {
                     if (GridFind.matches(table.getValueAt(row, column), query, caseSensitive)) found.add(new int[]{row, column});
         matches = found;
         boolean none = !query.isEmpty() && found.isEmpty();
-        searchAll.setVisible(none);
+        searchAll.setVisible(none && scope.equals("this page"));
         input.getTextEditor().setBackground(none ? NO_MATCH_FIELD : fieldBackground);
         count.setForeground(none ? NO_MATCH : UIManager.getColor("Label.disabledForeground"));
         updateCount();
@@ -147,9 +150,9 @@ final class GridFindBar extends JPanel {
 
     private void updateCount() {
         if (query().isEmpty()) { count.setText(" "); return; }
-        if (matches.isEmpty()) { count.setText("No matches on this page"); return; }
+        if (matches.isEmpty()) { count.setText("No matches " + (scope.equals("this page") ? "on " : "in ") + scope); return; }
         int current = indexOf(lead());
-        count.setText((current < 0 ? matches.size() + (matches.size() == 1 ? " match" : " matches") : current + 1 + " of " + matches.size()) + " · this page");
+        count.setText((current < 0 ? matches.size() + (matches.size() == 1 ? " match" : " matches") : current + 1 + " of " + matches.size()) + " · " + scope);
     }
 
     private void step(boolean forward) {

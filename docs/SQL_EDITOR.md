@@ -177,9 +177,22 @@ Run, Explain and Run and Roll Back run the SQL with the values written in; nothi
 
 When the console holds several statements, a frame marks the one **Run** takes. With the caret between two statements that is the one above; before the first, it is the first. There is no frame around a single statement or while text is selected.
 
-Statements are sent one at a time on the console's own session, so a `SET` or `USE` in one applies to the ones after it in the same run. A run stops at the first statement that fails or when you press **Stop**: the statements before it keep their effect and the ones after it are not run. After a failure in a run of several, the caret goes to the statement that failed. **Messages** lists what each one did, by line, and **Results** shows the rows of the last query. While a statement runs, a spinner takes the place of its gutter icon; once it has run, it is tinted for a moment.
+Statements are sent one at a time on the console's own session, so a `SET` or `USE` in one applies to the ones after it in the same run. A run stops at the first statement that fails or when you press **Stop**: the statements before it keep their effect and the ones after it are not run. After a failure in a run of several, the caret goes to the statement that failed. The [results](#results) show what each one did. While a statement runs, a spinner takes the place of its gutter icon; once it has run, it is tinted for a moment.
 
 The body of a stored routine (`CREATE FUNCTION`, `PROCEDURE`, `TRIGGER` or `EVENT` with `BEGIN ... END`) is one statement, with or without MySQL's `DELIMITER` lines. In the plain text field used without SQL editor support, the shortcuts work the same, without frame and icons.
+
+#### Results
+
+Every statement that returns rows gets a tab of its own, named after the comment right above it, else its main table, with the number of rows (`orders (100+)` when **Max rows** cut it short). The first result opens as soon as it is there.
+
+- After a run of several statements, **Summary** lists each one with its line, what came of it and how long it took. When one fails, Summary opens on it with the whole message, and marks the ones after it **Not run**. Click a line, or press **Enter** on it, to open its result or go to its statement.
+- One statement that returns no rows, fails or is stopped shows its message in **Messages**.
+- Choosing a tab moves the caret to its statement and tints it. Moving the caret into a statement of the last run opens its tab, or its line in Summary when it returned no rows. This also works after you edit other parts of the text; a statement that has itself changed has no result to open until it runs again. Typing and selecting text do not switch tabs.
+- Results are read-only. **Ctrl+F** finds in one, and the cell menu copies as TSV, CSV, Markdown, JSON or SQL INSERT.
+
+A new run replaces the results, except when a single statement fails or is stopped: the last ones then stay beside the message, marked with the time they ran. **Pin** keeps a result until you unpin or close it, or close the console. A tab's menu (right-click, or **Shift+F10** on the tab) also has **Rename…**, **Go to Statement**, **Close** and **Close Others**, which leaves pinned results open.
+
+**Compare With…** puts two results in one grid: rows are marked **Changed**, **Added** or **Removed**, and a changed cell reads `old to new`. Rows are matched by the primary key when both results have the same one, else by the first column whose values do not repeat; **Rows matched by** chooses another. Clear **Only differences** to see every row. To see what a change did, pin a result, run the query again and compare the two.
 
 #### Parameters in the console
 

@@ -30,6 +30,7 @@ Patch notes are selected by the exact release version, including prerelease suff
 ### Explorer and console
 
 - The SQL console runs one statement at a time: `Ctrl+Enter` runs the selection or the framed statement at the caret instead of the whole text, a run icon in the gutter runs its own statement, and **Run All** (`Ctrl+Shift+Enter`) runs every statement in order and stops at the first that fails. This also makes several statements in one console work on MySQL.
+- The SQL console keeps the result of every query in a tab of its own, with a Summary of each statement in a run. Moving the caret to a statement opens its result. Results can be pinned to outlast the next run, renamed, searched, copied in several formats, and compared row by row.
 - The SQL console warns before it runs an `UPDATE` or `DELETE` without `WHERE`: a banner names the table, and nothing runs until you choose **Run Anyway**.
 - The SQL console asks for the values of `?`, `:name` and `$1` before it runs a query, in the same card as a `.sql` file, and remembers them per connection.
 - Lattice no longer opens a welcome tab. The explorer is home: with no connections it links each data source to its connection dialog, and a collapsible **Recent** section above the tree reopens the last tables, views, consoles and SQL scripts of the project. The explorer's help button opens What's New.

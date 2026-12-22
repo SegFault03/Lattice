@@ -14,7 +14,7 @@ Lattice is in alpha; the current release is **0.2.0-alpha**. Expect changes betw
 ## Features
 
 - Explorer groups connections by database type, with search and filters for sources, schemas, tables and columns.
-- SQL console that runs the statement at the caret, the selection or everything, with results, history, row limits, timeouts and cancellation.
+- SQL console that runs the statement at the caret, the selection or everything, with a result tab per query that can be pinned and compared, history, row limits, timeouts and cancellation.
 - SQL editor for `.sql` files and SQL in Java and Kotlin strings: dialect highlighting, completion, hover, validation, Send to Console with parameter values, Explain and Run and Roll Back ([details](docs/SQL_EDITOR.md)).
 - Value Workspace for formatted/raw inspection, column details, editing and explicit change staging.
 - Editable table grids with pagination, filtering, header sort, multi-row selection and staged deletes, copy as TSV/CSV/Markdown/JSON/SQL, multi-cell paste, find on the page, filter from a cell, undo/redo of staged edits, a record view for wide rows, explicit NULL/default values and draft recovery ([details](docs/TABLE_EDITOR.md)).

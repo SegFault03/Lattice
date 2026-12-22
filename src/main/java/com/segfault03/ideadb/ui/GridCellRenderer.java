@@ -49,8 +49,9 @@ final class GridCellRenderer extends DefaultTableCellRenderer {
     private final JBColor newRowSelBg = new JBColor(new Color(195, 235, 205), new Color(34, 92, 60));
 
     // Marked for deletion: rose tint, struck through, until Commit
-    private final JBColor deletedBg = new JBColor(new Color(0xFCE8E8), new Color(0x4A2B2D));
-    private final JBColor deletedFg = new JBColor(new Color(0x9B2C2C), new Color(0xF2B8B5));
+    static final JBColor DELETED_BG = new JBColor(new Color(0xFCE8E8), new Color(0x4A2B2D)), DELETED_INK = new JBColor(new Color(0x9B2C2C), new Color(0xF2B8B5));
+    private final JBColor deletedBg = DELETED_BG;
+    private final JBColor deletedFg = DELETED_INK;
     private final JBColor deletedSelBg = new JBColor(new Color(0xF6CFCF), new Color(0x5C3336));
 
     // Validation Error: Rose / Red highlight

@@ -1924,16 +1924,10 @@ class IntellijUiScreenshotTest {
                 assertQueryOutcome(console, cancelled = true)
                 captureScreen(screenshotsDirectory.resolve("sql-console-cancelled-empty.png"))
                 val initialTabs = cast(console.x { byJavaClass("javax.swing.JTabbedPane") }.waitFound().component, LiveTabs::class)
-                withContext(OnDispatcher.EDT) {
-                    initialTabs.setSelectedIndex(0)
-                    check(initialTabs.getComponentAt(0).getViewport().getView().getRowCount() == 0) {
-                        "Cancelling the first query must not invent results"
-                    }
-                }
+                check(tabTitles(initialTabs) == listOf("Messages")) { "Cancelling the first query must not invent results" }
                 withContext(OnDispatcher.EDT) { queryText.setText("SELECT * FROM $peopleSql") }
                 console.x { byVisibleText("Run") }.waitFound().click()
                 waitUntil("SQL SELECT completed") { console.hasSubtext("1 row ·") }
-                val sqlGrid = console.x(JTableUiComponent::class.java) { byJavaClass("com.segfault03.ideadb.ui.DatabaseTable") }.waitFound()
                 captureScreen(screenshotsDirectory.resolve("sql-console-results.png"))
                 captureScreen(screenshotsDirectory.resolve("sql-console-null-unselected.png"))
                 withContext(OnDispatcher.EDT) { queryText.setText("SELECT * FROM $peopleSql UNION ALL SELECT * FROM $peopleSql") }
@@ -1976,8 +1970,7 @@ class IntellijUiScreenshotTest {
                 assertQueryOutcome(console, cancelled = true)
                 captureScreen(screenshotsDirectory.resolve("sql-console-cancelled.png"))
                 val previousTabs = cast(console.x { byJavaClass("javax.swing.JTabbedPane") }.waitFound().component, LiveTabs::class)
-                withContext(OnDispatcher.EDT) { previousTabs.setSelectedIndex(0) }
-                check(sqlGrid.rowCount() == 1) { "Cancellation must retain previous results" }
+                check(tabTitles(previousTabs).let { it.size == 2 && it.first() == "Messages" && it.last().endsWith("(1)") }) { "Cancellation must retain previous results" }
                 withContext(OnDispatcher.EDT) { queryText.setText("SELECT * FROM $peopleSql") }
                 runQuery.click()
                 waitUntil("session usable after cancellation") { runQuery.component.isEnabled() && console.hasSubtext("1 row ·") }
@@ -1987,9 +1980,9 @@ class IntellijUiScreenshotTest {
                 assertQueryOutcome(console, cancelled = false)
                 captureScreen(screenshotsDirectory.resolve("sql-console-error.png"))
                 val tabs = cast(console.x { byJavaClass("javax.swing.JTabbedPane") }.waitFound().component, LiveTabs::class)
-                withContext(OnDispatcher.EDT) { tabs.setSelectedIndex(1) }
-                captureScreen(screenshotsDirectory.resolve("sql-console-messages.png"))
                 withContext(OnDispatcher.EDT) { tabs.setSelectedIndex(0) }
+                captureScreen(screenshotsDirectory.resolve("sql-console-messages.png"))
+                withContext(OnDispatcher.EDT) { tabs.setSelectedIndex(1) }
                 captureScreen(screenshotsDirectory.resolve("sql-console-results-after-error.png"))
                 frame.resize(narrowWidth, narrowHeight)
                 assertEditorControlsVisible(console, "minimum-width SQL console")
@@ -2354,6 +2347,9 @@ class IntellijUiScreenshotTest {
             frame.component.width - filters.component.width + targetWidth
         }
     }
+
+    private fun Driver.tabTitles(tabs: LiveTabs): List<String> =
+        withContext(OnDispatcher.EDT) { (0 until tabs.getTabCount()).map { tabs.getTitleAt(it) } }
 
     private fun assertQueryOutcome(console: UiComponent, cancelled: Boolean) {
         val messages = console.x { byAccessibleName("SQL query messages") }.waitFound()
@@ -2738,6 +2734,39 @@ class IntellijUiScreenshotTest {
         pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT, KeyEvent.VK_ENTER)
         waitUntil("all statements ran", 60_000) { consoleStatus.getText().startsWith("3 statements") }
         captureScreen(directory.resolve("sql-console-run-all.png"))
+
+        // Each query has its tab; the caret opens the one of its statement, and choosing a tab moves the caret there.
+        val resultTabs = console.x { byJavaClass("javax.swing.JTabbedPane") }.waitFound()
+        val liveTabs = cast(resultTabs.component, LiveTabs::class)
+        fun openTab() = withContext(OnDispatcher.EDT) { liveTabs.getTitleAt(liveTabs.getSelectedIndex()) }
+        check(tabTitles(liveTabs) == listOf("Summary", "ORDERS (2)", "ORDERS 2 (1)")) { "Tabs: ${tabTitles(liveTabs)}" }
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_HOME)
+        waitUntil("the first result open") { openTab() == "ORDERS (2)" }
+        repeat(3) { pressKeys(KeyEvent.VK_DOWN) }
+        waitUntil("the UPDATE's line in the Summary") { openTab() == "Summary" }
+        captureScreen(directory.resolve("sql-console-summary.png"))
+        val lastTab = withContext(OnDispatcher.EDT) { liveTabs.getBoundsAt(2) }
+        resultTabs.click(Point(lastTab.x + lastTab.width / 2, lastTab.y + lastTab.height / 2))
+        captureScreen(directory.resolve("sql-console-tab-chosen.png"))
+
+        // A pinned result stays when the statement runs again, and the two can be compared.
+        fun shown(name: String) = console.xx { byAccessibleName(name) }.list().single { it.component.isShowing() }
+        shown("Pin").click()
+        waitUntil("the result pinned") { tabTitles(liveTabs) == listOf("ORDERS 2 (1)", "Summary", "ORDERS (2)") }
+        consoleText.click()
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_END)
+        java.sql.DriverManager.getConnection(fixture.jdbcUrl, "SA", "").use { conn -> conn.createStatement().use { it.execute("UPDATE ORDERS SET STATUS = 'sent' WHERE ID = 1") } }
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        waitUntil("the last statement ran again", 60_000) { consoleStatus.getText().startsWith("Line 7") && tabTitles(liveTabs).size == 2 }
+        shown("Compare With…").click()
+        val pinned = ui.xx { contains(byVisibleText("ORDERS 2, run at")) }
+        waitUntil("the results to compare with") { pinned.list().any { it.component.isShowing() } }
+        captureScreen(directory.resolve("sql-console-compare-with.png"))
+        pinned.list().first { it.component.isShowing() }.click()
+        waitUntil("the comparison open") { openTab().startsWith("Compare: ") }
+        captureScreen(directory.resolve("sql-console-compare.png"))
+        java.sql.DriverManager.getConnection(fixture.jdbcUrl, "SA", "").use { conn -> conn.createStatement().use { it.execute("UPDATE ORDERS SET STATUS = 'new' WHERE ID = 1") } }
+        consoleText.click()
         pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_A)
         waitUntil("Run names the selection") { console.xx { byVisibleText("Run Selection") }.list().any { it.component.isShowing() } }
         captureScreen(directory.resolve("sql-console-run-selection.png"))
@@ -5279,11 +5308,11 @@ interface LiveLafInfo {
 @Remote("javax.swing.JTabbedPane")
 interface LiveTabs {
     fun setSelectedIndex(index: Int)
-    fun getComponentAt(index: Int): LiveScrollPane
+    fun getSelectedIndex(): Int
+    fun getTabCount(): Int
+    fun getTitleAt(index: Int): String
+    fun getBoundsAt(index: Int): Rectangle
 }
-
-@Remote("javax.swing.JScrollPane")
-interface LiveScrollPane { fun getViewport(): LiveViewport }
 
 @Remote("javax.swing.JScrollPane")
 interface LiveInspectorScroll {
@@ -5296,9 +5325,6 @@ interface LiveInspectorViewport {
     fun getView(): LiveSwingComponent
     fun getExtentSize(): LiveDimension
 }
-
-@Remote("javax.swing.JViewport")
-interface LiveViewport { fun getView(): LiveTableEditor }
 
 @Remote("javax.swing.JTable")
 interface LiveTableEditor {

@@ -95,6 +95,13 @@ final class GridClipboardActions implements CopyProvider, PasteProvider {
         menu.insert(copyItem, 0);
     }
 
+    /** Adds what a grid that is never edited offers. Its rows may come from several tables, so there is no SQL UPDATE. */
+    void installCopy(JPopupMenu menu) {
+        copyAsMenu.remove(formatItems.get(GridClipboard.Format.SQL_UPDATE));
+        menu.insert(copyAsMenu, 0);
+        menu.insert(copyItem, 0);
+    }
+
     /** Called as the cell menu opens. */
     void updateMenu() {
         pasteRowsItem.setAccelerator(TableEditorActions.keyStroke(TableEditorActions.Command.PASTE_ROWS));
