@@ -26,12 +26,10 @@ import java.util.function.BiConsumer;
 /**
  * The footer's selection readout: the selected cell count and one aggregate ("12 cells · Sum 2,239.08"), shown from
  * two selected cells up. Clicking it lists every aggregate with its value; choosing one shows it in the footer for every
- * table. Ctrl+Shift+C on the grid or in the list copies a value; the readout takes the table editor's arrival tint.
+ * table. The Copy Aggregate shortcut (Ctrl+Shift+C) on the grid or in the list copies a value; the readout takes the table editor's arrival tint.
  * Rows marked for deletion are left out, as Commit will remove them.
  */
 final class SelectionAggregateReadout extends JPanel {
-    static final KeyStroke COPY = KeyStroke.getKeyStroke(KeyEvent.VK_C,
-            (com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK) | InputEvent.SHIFT_DOWN_MASK);
     private static final String KIND_KEY = "lattice.grid.selectionAggregate";
 
     /** Reads a cell for the aggregates, by view row and column: typed as stored, so staged text edits count as numbers. */
@@ -48,7 +46,7 @@ final class SelectionAggregateReadout extends JPanel {
     private final Timer tint;
     private SelectionAggregates aggregates;
     private long tintStarted;
-    /** The open chooser's list, while it is showing; Ctrl+Shift+C there copies its highlighted aggregate. */
+    /** The open chooser's list, while it is showing; Copy Aggregate there copies its highlighted aggregate. */
     private JBList<SelectionAggregates.Kind> chooser;
     private SelectionAggregates chooserAggregates;
 
@@ -69,7 +67,7 @@ final class SelectionAggregateReadout extends JPanel {
         add(value);
         add(new JBLabel(AllIcons.General.ArrowDown));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        setToolTipText("Show all aggregates · " + KeyEvent.getModifiersExText(COPY.getModifiers()) + "+C copies");
+        setToolTipText("Show all aggregates");
         getAccessibleContext().setAccessibleName("Selection aggregates");
         setFocusable(true);
         addMouseListener(new MouseAdapter() {
@@ -117,14 +115,23 @@ final class SelectionAggregateReadout extends JPanel {
 
     void stop() { tint.stop(); }
 
+    @Override public String getToolTipText(MouseEvent event) { return "Show all aggregates" + copyHint(); }
+
+    private static String copyHint() {
+        String keys = TableEditorActions.shortcutText(TableEditorActions.Command.COPY_AGGREGATE);
+        return keys.isEmpty() ? "" : " · " + keys + " copies";
+    }
+
     /**
-     * Ctrl+Shift+C (Cmd+Shift+C) with the grid or the open chooser focused. Called for every key event ahead of the
-     * IDE's keymap, where Copy Path owns the keystroke; consumes it only when it copied something.
+     * The Copy Aggregate shortcut (Ctrl+Shift+C by default) with the grid or the open chooser focused. Called for every key event ahead of the
+     * IDE's actions, where Copy Path owns the default keystroke; consumes it only when it copied something.
      */
     boolean copyKey(KeyEvent event) {
-        if (event.getID() != KeyEvent.KEY_PRESSED || event.getKeyCode() != COPY.getKeyCode()) return false;
+        if (event.getID() != KeyEvent.KEY_PRESSED) return false;
+        KeyStroke copy = TableEditorActions.keyStroke(TableEditorActions.Command.COPY_AGGREGATE);
+        if (copy == null || event.getKeyCode() != copy.getKeyCode()) return false;
         int mask = InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK | InputEvent.ALT_DOWN_MASK;
-        if ((event.getModifiersEx() & mask) != (COPY.getModifiers() & mask)) return false;
+        if ((event.getModifiersEx() & mask) != (copy.getModifiers() & mask)) return false;
         Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         boolean done = chooser != null && focus == chooser ? copyHighlighted() : focus == table && isShowing() && copyShown();
         if (done) event.consume();
@@ -167,13 +174,8 @@ final class SelectionAggregateReadout extends JPanel {
         list.setSelectedValue(preferred(), true);
         chooser = list;
         chooserAggregates = current;
-        // Without an application (previews) no dispatcher runs, so the list keeps its own binding too.
-        list.getInputMap(WHEN_FOCUSED).put(COPY, "lattice.copyAggregate");
-        list.getActionMap().put("lattice.copyAggregate", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) { copyHighlighted(); }
-        });
         JBPopup popup = new PopupChooserBuilder<>(list)
-                .setAdText("Enter shows it in the footer · " + KeyEvent.getModifiersExText(COPY.getModifiers()) + "+C copies")
+                .setAdText("Enter shows it in the footer" + copyHint())
                 .setItemChosenCallback(kind -> { setPreferred(kind); update(); })
                 .createPopup();
         popup.addListener(new com.intellij.openapi.ui.popup.JBPopupListener() {

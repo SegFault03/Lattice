@@ -42,6 +42,7 @@ import com.segfault03.ideadb.sql.view.SqlInput;
 import com.segfault03.ideadb.sql.view.SwingSqlInput;
 import com.segfault03.ideadb.sql.view.ViewedSqlInput;
 import com.segfault03.ideadb.state.TableDraftState;
+import com.segfault03.ideadb.ui.TableEditorActions.Command;
 
 import javax.swing.*;
 import java.awt.*;
@@ -64,7 +65,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private JBTextField whereField;
     private JBTextField orderField;
     private JComboBox<String> pageSizeCombo;
-    private JComboBox<String> autoRefreshCombo;
+    /** Seconds between automatic reloads; 0 is off. */
+    private int autoRefreshSeconds;
     private javax.swing.Timer autoRefreshTimer;
 
     private JButton prevPageBtn;
@@ -80,16 +82,15 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     /** The last load's summary, which the footer returns to after showing a selection count. */
     private String loadSummary = "Ready";
     private DatabaseUi.Tone loadTone = DatabaseUi.Tone.NORMAL;
-    private JButton saveBtn;
-    private JButton revertBtn;
+    /** Pending changes exist and none is invalid. */
+    private boolean commitReady;
+    private boolean invalidCells;
     private JButton filterBtn;
     private JButton clearFilterBtn;
-    private JButton delRowBtn;
-    private JButton addRowBtn;
 
     private DatabaseTable dataTable;
     private GridColumns gridColumns;
-    private JButton columnsBtn;
+    private final List<JComponent> toolbars = new ArrayList<>();
     private GridTableModel tableModel;
     private GridClipboardActions clipboard;
     private ForeignKeyActions foreignKeys;
@@ -110,7 +111,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private JBScrollPane dataScroll;
     private JPanel tableWorkspace;
     private boolean inspectorVisible;
-    private JButton inspectBtn;
     private String inspectedHeaderName;
 
     private int currentPage = 1;
@@ -119,7 +119,12 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private long totalRowCount = -1;
     private String appliedWhere = "";
     private String appliedOrder = "";
-    private enum ExportScope { PAGE, SELECTED, ALL_PERSISTED }
+    enum ExportScope {
+        PAGE("Current page (includes pending edits)"), SELECTED("Selected rows (includes pending edits)"), ALL_PERSISTED("All persisted rows (current filter)");
+
+        final String label;
+        ExportScope(String label) { this.label = label; }
+    }
     private boolean mutationRunning;
     private boolean readRunning;
     private final List<JComponent> operationControls = new ArrayList<>();
@@ -200,12 +205,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         tableWorkspace = new JPanel(new BorderLayout());
         JPanel heading = new JPanel(new WidthAwareBorderLayout());
 
-        JButton refreshBtn = DatabaseUi.action("", AllIcons.Actions.Refresh, "Refresh table data");
-        refreshBtn.addActionListener(e -> loadData());
-        autoRefreshCombo = DatabaseInputs.comboBox(new String[]{"Auto: Off", "10s", "15s", "20s", "30s", "60s"});
-        autoRefreshCombo.setToolTipText("Periodic auto-refresh interval");
-        autoRefreshCombo.addActionListener(e -> onAutoRefreshChanged());
-
         whereInput = filterInput("where", 20, "SQL WHERE condition; press Enter to apply", "SQL WHERE condition");
         orderInput = filterInput("order by", 14, "SQL ORDER BY clause; blank uses the primary key when available", "SQL ORDER BY clause");
         whereInput.onSubmit(() -> loadData(1, pageSize));
@@ -240,106 +239,33 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
         prevPageBtn = DatabaseUi.action("", AllIcons.Actions.Back, "Previous page");
         prevPageBtn.setEnabled(false);
-        prevPageBtn.addActionListener(e -> { if (currentPage > 1) loadData(currentPage - 1, pageSize); });
+        prevPageBtn.addActionListener(e -> perform(Command.PREVIOUS_PAGE, null));
         pageLabel = new JBLabel("Page 1");
         nextPageBtn = DatabaseUi.action("", AllIcons.Actions.Forward, "Next page");
-        nextPageBtn.addActionListener(e -> loadData(currentPage + 1, pageSize));
+        nextPageBtn.addActionListener(e -> perform(Command.NEXT_PAGE, null));
+        showShortcutOnHover(prevPageBtn, "Previous page", Command.PREVIOUS_PAGE);
+        showShortcutOnHover(nextPageBtn, "Next page", Command.NEXT_PAGE);
 
-        addRowBtn = DatabaseUi.action("", AllIcons.General.Add, "Add a new row");
-        addRowBtn.addActionListener(e -> {
-            if (tableModel != null && !isBusy() && !tableUnavailable) {
-                tableModel.addRow();
-                updatePendingChangesState();
-            }
-        });
-
-        delRowBtn = DatabaseUi.action("", AllIcons.General.Remove, "Delete selected rows");
-        delRowBtn.setToolTipText("Mark the selected rows for deletion; Commit applies it");
-        delRowBtn.addActionListener(e -> deleteSelectedRows());
         JMenuItem nullBtn=new JMenuItem("Set to NULL");
         nullBtn.setToolTipText("Set every selected cell that allows it to SQL NULL");
-        nullBtn.addActionListener(event -> {
-            if(isBusy() || disposed || !finishCellEditing()) return;
-            List<int[]> cells = selectedCells().stream().filter(cell -> canSetNull(cell[0], cell[1])).toList();
-            tableModel.step("Set NULL on " + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"),
-                    () -> cells.forEach(cell -> tableModel.setValueAt(null, cell[0], cell[1])));
-        });
+        nullBtn.addActionListener(event -> perform(Command.SET_NULL, null));
         JMenuItem defaultBtn=new JMenuItem("Use database default");
         defaultBtn.setToolTipText("Use the database default for every selected cell whose column has one");
-        defaultBtn.addActionListener(event -> {
-            if(isBusy() || disposed || !finishCellEditing()) return;
-            List<int[]> cells = selectedCells().stream().filter(cell -> canUseDefault(cell[0], cell[1])).toList();
-            tableModel.step("Use Default in " + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"),
-                    () -> cells.forEach(cell -> tableModel.setValueAt(RowDefaults.Value.USE_DEFAULT, cell[0], cell[1])));
-        });
+        defaultBtn.addActionListener(event -> perform(Command.USE_DEFAULT, null));
         JMenuItem revertSelectedItem=new JMenuItem("Revert Selected", AllIcons.Actions.Rollback);
         revertSelectedItem.setToolTipText("Undo the staged changes and deletion marks of the selection");
-        revertSelectedItem.addActionListener(event -> {
-            if(isBusy() || disposed || !finishCellEditing()) return;
-            List<int[]> cells=selectedCells();
-            tableModel.revert(cells.stream().map(cell -> cell[0]).distinct().toList(), cells.stream().map(cell -> cell[1]).distinct().toList());
-            updatePendingChangesState();
-        });
-        saveBtn = DatabaseUi.action("Commit", AllIcons.Actions.Checked, "Commit pending changes to the database");
-        saveBtn.setBorder(JBUI.Borders.empty(4, 7));
-        saveBtn.setIconTextGap(JBUI.scale(3));
-        saveBtn.setEnabled(false);
-        saveBtn.addActionListener(e -> commitChanges());
-        revertBtn = DatabaseUi.action("Revert", AllIcons.Actions.Rollback, "Revert pending changes");
-        revertBtn.setBorder(JBUI.Borders.empty(4, 7));
-        revertBtn.setIconTextGap(JBUI.scale(3));
-        revertBtn.setEnabled(false);
-        revertBtn.addActionListener(e -> {
-            if (isBusy()) return;
-            if (cellDetails != null) cellDetails.cancelEditing();
-            if (dataTable.isEditing()) dataTable.getCellEditor().cancelCellEditing();
-            tableModel.revert();
-            updatePendingChangesState();
-            loadData();
-        });
+        revertSelectedItem.addActionListener(event -> perform(Command.REVERT_SELECTED, null));
 
-        JButton exportBtn = DatabaseUi.action("Export", AllIcons.ToolbarDecorator.Export, "Export data");
-        exportBtn.setBorder(JBUI.Borders.empty(4, 3));
-        exportBtn.setIconTextGap(JBUI.scale(3));
-        exportBtn.setToolTipText("Choose current page, selected rows, or all persisted rows for export");
-        exportBtn.addActionListener(e -> showExportMenu((Component) e.getSource()));
-
-        JMenuItem truncateBtn = new JMenuItem("Truncate table…", AllIcons.General.Remove);
-        truncateBtn.setToolTipText("Truncate table (permanently delete all rows)");
-        truncateBtn.addActionListener(e -> truncateCurrentTable());
-
-        JButton consoleBtn = DatabaseUi.action("", Icons.CONSOLE, "Open SQL console");
-        consoleBtn.setToolTipText("Open interactive query console for " + (databaseName != null ? databaseName : "this database"));
-        consoleBtn.addActionListener(e -> openSqlConsole());
-
-        JButton optionsBtn = DatabaseUi.action("", AllIcons.Actions.MoreHorizontal, "Table options");
-        JPopupMenu options = DatabaseUi.popupMenu();
-        JMenuItem countItem = new JMenuItem("Count rows");
-        countItem.addActionListener(e -> countRows());
-        options.add(countItem);
-        JMenuItem scriptItem = new JMenuItem("Run SQL script…", Icons.SQL_FILE);
-        scriptItem.setToolTipText("Run a SQL script file against " + (databaseName != null ? databaseName : "this database"));
-        scriptItem.addActionListener(e -> com.segfault03.ideadb.dialog.SqlScriptDialog.show(project, config, databaseName));
-        options.add(scriptItem);
-        options.addSeparator();
-        options.add(truncateBtn);
-        optionsBtn.addActionListener(e -> {
-            Component invoker = (Component) e.getSource();
-            options.show(invoker, 0, invoker.getHeight());
-        });
-        columnsBtn = DatabaseUi.action("Columns", AllIcons.Nodes.DataColumn, "Show, hide, order and pin columns (Ctrl+F12)");
-        columnsBtn.setBorder(JBUI.Borders.empty(4, 7));
-        columnsBtn.setIconTextGap(JBUI.scale(3));
-        columnsBtn.getAccessibleContext().setAccessibleName("Columns");
-        columnsBtn.addActionListener(e -> showColumnsPopup((Component) e.getSource()));
-        inspectBtn = DatabaseUi.action("Inspect", AllIcons.Actions.Preview, "Show cell inspector (Alt+Enter)");
-        inspectBtn.getAccessibleContext().setAccessibleName("Toggle cell inspector (Alt+Enter)");
-        inspectBtn.addActionListener(e -> toggleInspector());
-        JComponent toolbar = DatabaseActionToolbar.create(this, "Table actions",
-                refreshBtn, null, addRowBtn, delRowBtn, null, saveBtn, revertBtn, null,
-                exportBtn, consoleBtn, optionsBtn, columnsBtn, inspectBtn, null, autoRefreshCombo);
-        operationControls.addAll(List.of(refreshBtn, filterBtn, clearFilterBtn, addRowBtn, delRowBtn, exportBtn,
-                consoleBtn, optionsBtn, autoRefreshCombo, whereInput.component(), orderInput.component(),
+        // What changes data on the left, what changes the view on the right.
+        JPanel toolbar = new JPanel(new BorderLayout());
+        toolbars.add(DatabaseActionToolbar.create(this, "Table actions", TableEditorActions.refreshMenu(), null,
+                TableEditorActions.get(Command.ADD_ROW), TableEditorActions.get(Command.DELETE_ROWS), null,
+                TableEditorActions.get(Command.COMMIT), TableEditorActions.get(Command.REVERT_ALL)));
+        toolbars.add(DatabaseActionToolbar.create(this, "Table view", TableEditorActions.get(Command.COLUMNS), TableEditorActions.exportMenu(),
+                TableEditorActions.get(Command.CONSOLE), TableEditorActions.get(Command.INSPECT), TableEditorActions.moreMenu()));
+        toolbar.add(toolbars.get(0), BorderLayout.CENTER);
+        toolbar.add(toolbars.get(1), BorderLayout.EAST);
+        operationControls.addAll(List.of(filterBtn, clearFilterBtn, whereInput.component(), orderInput.component(),
                 pageSizeCombo, prevPageBtn, nextPageBtn));
         heading.add(toolbar, BorderLayout.NORTH);
         heading.add(filters, BorderLayout.CENTER);
@@ -397,17 +323,13 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             @Override public void refuse(String title, String detail) { banner.warning(BANNER_CLIPBOARD, title, detail, Map.of()); }
         });
         installUndoKeys();
-        try { clipboard.registerShortcuts(clipboardShortcuts); }
-        catch (RuntimeException noActionSystem) { /* previews without an action manager keep the table's own binding */ }
         JMenuItem inspectItem = new JMenuItem("Inspect", AllIcons.Actions.Preview);
-        inspectItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK));
         inspectItem.addActionListener(event -> { if (!inspectorVisible) toggleInspector(); else if (recordTab()) sidePanel.setSelectedIndex(0); });
         JMenuItem recordItem = new JMenuItem("Show Record");
-        recordItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK));
         recordItem.setToolTipText("Every field of this row in the inspector's Record tab");
         recordItem.addActionListener(event -> openRecord());
         JMenuItem deleteItem = new JMenuItem("Delete Rows", AllIcons.General.Remove);
-        deleteItem.addActionListener(event -> deleteSelectedRows());
+        deleteItem.addActionListener(event -> perform(Command.DELETE_ROWS, null));
         cellMenu.add(inspectItem);
         cellMenu.add(recordItem);
         cellMenu.addSeparator();
@@ -452,7 +374,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             }
         });
         foreignKeys.install(cellMenu);
-        registerColumnShortcuts();
         try { foreignKeys.registerShortcuts(clipboardShortcuts); }
         catch (RuntimeException noActionSystem) { /* previews: the table's own bindings */ }
         dataTable.setComponentPopupMenu(cellMenu);
@@ -483,18 +404,19 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 }
                 int row = dataTable.getSelectedRow();
                 int col = dataTable.getSelectedColumn();
-                boolean editable = row >= 0 && col >= 0 && !isBusy() && !disposed;
-                List<int[]> cells = selectedCells();
-                nullBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1])));
+                Set<Command> commands = enabledCommands();
+                // Read on every opening, so the menu follows a keymap change.
+                Map.of(nullBtn, Command.SET_NULL, defaultBtn, Command.USE_DEFAULT, revertSelectedItem, Command.REVERT_SELECTED, deleteItem, Command.DELETE_ROWS,
+                        inspectItem, Command.INSPECT, recordItem, Command.SHOW_RECORD).forEach((item, command) -> item.setAccelerator(TableEditorActions.keyStroke(command)));
+                nullBtn.setEnabled(commands.contains(Command.SET_NULL));
                 clipboard.updateMenu();
                 foreignKeys.updateMenu();
                 updateUndoItems(undoItem, undoToMenu, redoItem);
                 updateQuickFilterItems(filterItem, excludeItem);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
-                deleteItem.setEnabled(editable && delRowBtn.isEnabled());
-                defaultBtn.setEnabled(editable && cells.stream().anyMatch(cell -> canUseDefault(cell[0], cell[1])));
-                revertSelectedItem.setEnabled(editable && cells.stream().anyMatch(cell -> tableModel.grid().isNew(cell[0])
-                        || tableModel.grid().isDeleted(cell[0]) || tableModel.grid().isModified(cell[0], cell[1])));
+                deleteItem.setEnabled(commands.contains(Command.DELETE_ROWS));
+                defaultBtn.setEnabled(commands.contains(Command.USE_DEFAULT));
+                revertSelectedItem.setEnabled(commands.contains(Command.REVERT_SELECTED));
                 deleteItem.setText(dataTable.getSelectedRowCount() > 1 ? "Delete Rows" : "Delete Row");
             }
             @Override public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent event) {}
@@ -508,7 +430,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         dataScroll.setCorner(ScrollPaneConstants.UPPER_LEFT_CORNER, gutterCorner);
         gridColumns = new GridColumns(dataTable, dataScroll,
                 project == null ? null : com.segfault03.ideadb.state.ColumnLayoutState.getInstance(project).get(draftKey()), this::columnLayoutChanged);
-        updateColumnsButton();
         cellDetails = new CellDetailsPanel(new CellDetailsPanel.Actions() {
             @Override public void apply(CellDetailsPanel.Cell cell, String text) { changeInspectedCell(cell, text); }
             @Override public void setNull(CellDetailsPanel.Cell cell) { changeInspectedCell(cell, null); }
@@ -543,8 +464,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         sidePanel = new com.intellij.ui.components.JBTabbedPane();
         sidePanel.addTab("Cell", cellDetails);
         sidePanel.addTab("Record", recordPanel);
-        sidePanel.setToolTipTextAt(0, "The selected cell (Alt+Enter)");
-        sidePanel.setToolTipTextAt(1, "Every field of the selected row (Shift+Enter)");
+        sidePanel.setToolTipTextAt(0, TableEditorActions.withShortcut("The selected cell", Command.INSPECT));
+        sidePanel.setToolTipTextAt(1, TableEditorActions.withShortcut("Every field of the selected row", Command.SHOW_RECORD));
         sidePanel.setBorder(JBUI.Borders.customLineLeft(JBUI.CurrentTheme.ActionButton.SEPARATOR_COLOR));
         sidePanel.getModel().addChangeListener(event -> {
             if (recordTab()) { cellDetails.finishEditing(); recordPanel.follow(); }
@@ -632,18 +553,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 if (inspectorVisible) openColumnDetails(viewCol);
             }
         });
-        getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(
-                KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.ALT_DOWN_MASK), "openCellDetails");
-        getActionMap().put("openCellDetails", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
-                toggleInspector();
-            }
-        });
-        // Shift+Enter in the grid opens the Record tab (JTable's own binding moves the selection up a row).
-        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, InputEvent.SHIFT_DOWN_MASK), "lattice.record");
-        dataTable.getActionMap().put("lattice.record", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) { openRecord(); }
-        });
         getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "closeCellDetails");
         getActionMap().put("closeCellDetails", new AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent event) {
@@ -680,16 +589,12 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         east.add(readoutCell, BorderLayout.CENTER);
         east.add(navigation, BorderLayout.EAST);
         statusRow.add(east, BorderLayout.EAST);
-        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(SelectionAggregateReadout.COPY, "lattice.copyAggregate");
-        dataTable.getActionMap().put("lattice.copyAggregate", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) { aggregates.copyShown(); }
-        });
         try {
             // Ctrl+Shift+C is the IDE's Copy Path. A component shortcut lost to it in IntelliJ 2026.3, so the key is
-            // taken ahead of the keymap, and only while the grid or the aggregate chooser has focus.
+            // taken ahead of the keymap's actions, and only while the grid or the aggregate chooser has focus.
             com.intellij.ide.IdeEventQueue.getInstance().addDispatcher(
                     event -> event instanceof java.awt.event.KeyEvent key && aggregates.copyKey(key), clipboardShortcuts);
-        } catch (RuntimeException noApplication) { /* previews: the table's own binding */ }
+        } catch (RuntimeException noApplication) { /* previews */ }
         footer.add(statusRow, BorderLayout.CENTER);
         footer.add(validationDetails, BorderLayout.SOUTH);
         tableWorkspace.add(footer, BorderLayout.SOUTH);
@@ -728,8 +633,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         inspectorResizeHandle.setVisible(visible);
         if (!visible) cellDetails.dismissCopiedHint();
         if (!visible) inspectedHeaderName = null;
-        inspectBtn.setSelected(visible);
-        inspectBtn.setToolTipText((visible ? "Hide" : "Show") + " cell inspector (Alt+Enter)");
+        updateToolbars();
         gridOverlay.revalidate();
         gridOverlay.repaint();
         dataTable.repaint();
@@ -890,11 +794,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     private void updateContextActions() {
         if (dataTable == null) return;
         boolean available = !isBusy() && !disposed;
-        delRowBtn.setEnabled(available && dataTable.getSelectedRowCount() > 0);
         clearFilterBtn.setEnabled(available && (!whereInput.text().isEmpty() || !orderInput.text().isEmpty()));
         filterBtn.setEnabled(available && !tableModel.grid().hasChanges()
                 && canApplyFilter(whereInput.text(), orderInput.text(), appliedWhere, appliedOrder));
         dataTable.setSortEnabled(canSort());
+        updateToolbars();
     }
 
     /** Sorting reloads the page, so it waits for pending edits to be committed or reverted, like Apply. */
@@ -945,7 +849,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         menu.add(ascending); menu.add(descending); menu.add(add); menu.add(clear);
         menu.addSeparator();
         JMenuItem hide = new JMenuItem("Hide Column", AllIcons.Actions.ToggleVisibility);
-        hide.setAccelerator(HIDE_COLUMN);
+        hide.setAccelerator(TableEditorActions.keyStroke(Command.HIDE_COLUMN));
         hide.addActionListener(event -> hideColumns(List.of(column)));
         hide.setEnabled(dataTable.getColumnCount() > 1);
         boolean pinned = gridColumns.layout().pinned().contains(column);
@@ -957,7 +861,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         showAll.setEnabled(hiddenCount > 0);
         showAll.addActionListener(event -> gridColumns.showAll());
         JMenuItem manage = new JMenuItem("Columns…", AllIcons.Nodes.DataColumn);
-        manage.setAccelerator(COLUMNS_POPUP);
+        manage.setAccelerator(TableEditorActions.keyStroke(Command.COLUMNS));
         manage.addActionListener(event -> showColumnsPopup(null));
         menu.add(hide); menu.add(pin); menu.add(showAll); menu.add(manage);
         menu.addSeparator();
@@ -970,38 +874,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         });
         menu.add(inspect);
         return menu;
-    }
-
-    private static final KeyStroke HIDE_COLUMN = KeyStroke.getKeyStroke(KeyEvent.VK_0,
-            com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
-    private static final KeyStroke COLUMNS_POPUP = KeyStroke.getKeyStroke(KeyEvent.VK_F12,
-            com.intellij.openapi.util.SystemInfo.isMac ? InputEvent.META_DOWN_MASK : InputEvent.CTRL_DOWN_MASK);
-
-    /** Ctrl+0 hides the selected columns (Excel's binding); Ctrl+F12 opens the Columns popup (the JetBrains data editor's). */
-    private void registerColumnShortcuts() {
-        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(HIDE_COLUMN, "lattice.hideColumns");
-        dataTable.getActionMap().put("lattice.hideColumns", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) { hideSelectedColumns(); }
-        });
-        dataTable.getInputMap(JComponent.WHEN_FOCUSED).put(COLUMNS_POPUP, "lattice.columns");
-        dataTable.getActionMap().put("lattice.columns", new AbstractAction() {
-            @Override public void actionPerformed(java.awt.event.ActionEvent event) { showColumnsPopup(null); }
-        });
-        try {
-            // The IDE keymap binds both keys (Go to Bookmark 0, File Structure); inside the grid these win.
-            new com.intellij.openapi.project.DumbAwareAction() {
-                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { hideSelectedColumns(); }
-                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() {
-                    return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT;
-                }
-            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(HIDE_COLUMN), dataTable, clipboardShortcuts);
-            new com.intellij.openapi.project.DumbAwareAction() {
-                @Override public void actionPerformed(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.AnActionEvent event) { showColumnsPopup(null); }
-                @Override public @org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.ActionUpdateThread getActionUpdateThread() {
-                    return com.intellij.openapi.actionSystem.ActionUpdateThread.EDT;
-                }
-            }.registerCustomShortcutSet(new com.intellij.openapi.actionSystem.CustomShortcutSet(COLUMNS_POPUP), dataTable, clipboardShortcuts);
-        } catch (RuntimeException noActionSystem) { /* previews: the table's own bindings above */ }
     }
 
     private void hideSelectedColumns() {
@@ -1021,11 +893,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
 
     private void showColumnsPopup(Component anchor) {
         if (!finishGridCellEditing()) return;
-        Component target = anchor;
-        if (target == null) {
-            // The toolbar shows a copy of the button when it overflows; open under whichever one is on screen.
-            target = columnsBtn.isShowing() ? columnsBtn : null;
-        }
+        Component target = anchor != null ? anchor : toolbarButton(Command.COLUMNS);
         ColumnsPopup.show(gridColumns, target, dataScroll);
     }
 
@@ -1034,7 +902,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             var store = com.segfault03.ideadb.state.ColumnLayoutState.getInstance(project);
             store.put(draftKey(), layout.isNatural(gridColumns.allColumns()) ? null : layout);
         }
-        updateColumnsButton();
         int total = gridColumns.allColumns().size(), hidden = gridColumns.hiddenCount();
         DatabaseUi.status(statusLabel, (total - hidden) + " of " + total + " columns shown"
                 + (hidden > 0 ? " · " + hidden + " hidden" : "")
@@ -1042,13 +909,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         if (recordTab()) recordPanel.follow();
         findBar.refresh();
         updatePendingChangesState();
-    }
-
-    private void updateColumnsButton() {
-        int hidden = gridColumns == null ? 0 : gridColumns.hiddenCount();
-        columnsBtn.setText(hidden == 0 ? "Columns" : "Columns · " + hidden + " hidden");
-        columnsBtn.getAccessibleContext().setAccessibleDescription(hidden == 0 ? null : hidden + " columns hidden");
-        columnsBtn.revalidate();
     }
 
     /** " · 3 of 14 columns hidden" while any column is hidden, so hidden data is never silently missing. */
@@ -1061,25 +921,20 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         return !where.isBlank() || !order.isBlank() || !appliedWhere.isBlank() || !appliedOrder.isBlank();
     }
 
-    private void onAutoRefreshChanged() {
+    void setAutoRefresh(int seconds) {
+        autoRefreshSeconds = seconds;
+        startAutoRefresh();
+        updateToolbars();
+    }
+
+    private void startAutoRefresh() {
         if (autoRefreshTimer != null) {
             autoRefreshTimer.stop();
             autoRefreshTimer = null;
         }
         if (disposed || !isDisplayable()) return;
-        String sel = (String) autoRefreshCombo.getSelectedItem();
-        if (sel == null || sel.contains("Off")) {
-            return;
-        }
-        int seconds = 0;
-        if (sel.contains("10")) seconds = 10;
-        else if (sel.contains("15")) seconds = 15;
-        else if (sel.contains("20")) seconds = 20;
-        else if (sel.contains("30")) seconds = 30;
-        else if (sel.contains("60")) seconds = 60;
-
-        if (seconds > 0) {
-            autoRefreshTimer = new javax.swing.Timer(seconds * 1000, e -> {
+        if (autoRefreshSeconds > 0) {
+            autoRefreshTimer = new javax.swing.Timer(autoRefreshSeconds * 1000, e -> {
                 if (tableModel.grid().hasChanges()) {
                     DatabaseUi.status(statusLabel, "Auto-refresh paused · Commit or revert pending edits", DatabaseUi.Tone.WARNING);
                 } else {
@@ -1094,7 +949,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     @Override
     public void addNotify() {
         super.addNotify();
-        if (autoRefreshCombo != null) onAutoRefreshChanged();
+        startAutoRefresh();
     }
 
     @Override
@@ -1188,8 +1043,6 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                     pageSize = requestedSize;
                     int selectedRow = dataTable.getSelectedRow(), selectedColumn = dataTable.getSelectedColumn();
                     boolean schemaChanged = tableModel.load(result.getColumnNames(), result.getColumnTypes(), result.getRows());
-                    // A saved layout is applied when the columns arrive; the button must say what it hid.
-                    updateColumnsButton();
                     // Columns sized while the table was empty fit only their headers; fit them once more when loaded rows arrive.
                     if (schemaChanged || !columnsFittedToRows && !result.getRows().isEmpty()) {
                         dataTable.sizeColumnsToContent();
@@ -1243,7 +1096,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                     }
                     statusReady();
                     // A failing timer would otherwise report every tick; stop it.
-                    if (autoRefresh) autoRefreshCombo.setSelectedIndex(0);
+                    if (autoRefresh) setAutoRefresh(0);
                     var actions = new LinkedHashMap<String, Runnable>();
                     actions.put("Retry", () -> loadData(requestedPage, requestedSize, true));
                     if (!where.isEmpty()) actions.put("Clear filter", () -> {
@@ -1345,21 +1198,16 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         if (project != null && !restoringDraft) { if (typing) draftTimer.restart(); else captureDraft(); }
         List<GridModel.CellError> errors = tableModel.grid().errors();
         boolean hasErrors = !errors.isEmpty();
-        revertBtn.setEnabled(hasPending && !isBusy());
-        DatabaseUi.setActionEmphasis(revertBtn, null);
+        invalidCells = hasErrors;
+        commitReady = hasPending && !hasErrors;
 
         if (isBusy()) {
-            saveBtn.setEnabled(false);
+            // The running operation owns the footer.
         } else if (hasErrors) {
-            saveBtn.setEnabled(false);
             String firstError = errors.getFirst().message();
             DatabaseUi.status(statusLabel, (errors.size() == 1 ? "1 invalid cell" : errors.size() + " invalid cells") + " · Fix before committing", DatabaseUi.Tone.ERROR);
             statusLabel.setToolTipText(firstError);
-            saveBtn.setToolTipText("Fix invalid cells before committing");
-            saveBtn.setText("Commit");
         } else {
-            saveBtn.setEnabled(hasPending && !isBusy());
-            saveBtn.setToolTipText("Commit pending changes to the database");
             String previousStatus = statusLabel.getText();
             if (previousStatus.contains("invalid cell") || previousStatus.contains("Fix before committing")) {
                 DatabaseUi.status(statusLabel, " ", DatabaseUi.Tone.NORMAL);
@@ -1368,20 +1216,13 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                 DatabaseUi.status(statusLabel, previousStatus, DatabaseUi.Tone.NORMAL);
             }
             if (hasPending) {
-                saveBtn.setText("Commit");
                 GridModel grid = tableModel.grid();
                 int count = grid.editCount() + grid.insertCount();
                 String deletes = grid.deleteCount() == 0 ? "" : grid.deleteCount() + (grid.deleteCount() == 1 ? " row to delete" : " rows to delete");
                 String pending = count == 0 ? "" : count + (count == 1 ? " pending change" : " pending changes");
                 DatabaseUi.status(statusLabel, pending + (!pending.isEmpty() && !deletes.isEmpty() ? ", " : "") + deletes + " · Commit to save", DatabaseUi.Tone.WARNING);
-            } else {
-                saveBtn.setText("Commit");
             }
         }
-        DatabaseUi.setActionEmphasis(
-                saveBtn,
-                saveBtn.isEnabled() ? DatabaseUi.PRIMARY_ACTION_COLOR : null
-        );
         updateValidationDetails(errors);
         updateContextActions();
         scheduleRefresh();
@@ -1668,9 +1509,132 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
 
     /** The IDE's Copy and Paste act on the grid only while the grid itself has focus, not its cell editor or the filters. */
     @Override public void uiDataSnapshot(@org.jetbrains.annotations.NotNull com.intellij.openapi.actionSystem.DataSink sink) {
-        if (clipboard == null || dataTable == null || !dataTable.isFocusOwner()) return;
+        if (disposed || aggregates == null) return; // still building the editor, or closed
+        sink.set(TableEditorActions.CONTEXT, actionContext());
+        if (!dataTable.isFocusOwner()) return;
         sink.set(com.intellij.openapi.actionSystem.PlatformDataKeys.COPY_PROVIDER, clipboard);
         sink.set(com.intellij.openapi.actionSystem.PlatformDataKeys.PASTE_PROVIDER, clipboard);
+    }
+
+    private TableEditorActions.Context actionContext() {
+        Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        GridModel grid = tableModel.grid();
+        return new TableEditorActions.Context(this, enabledCommands(), focus == dataTable,
+                focus != null && dataTable.isEditing() && SwingUtilities.isDescendingFrom(focus, dataTable.getEditorComponent()),
+                focus != null && (SwingUtilities.isDescendingFrom(focus, whereInput.component()) || SwingUtilities.isDescendingFrom(focus, orderInput.component())),
+                grid.editCount() + grid.insertCount() + grid.deleteCount(), invalidCells, gridColumns.hiddenCount(), inspectorVisible, autoRefreshSeconds,
+                dataTable.getRowCount() > 0, dataTable.getSelectedRowCount() > 0,
+                databaseName == null || databaseName.isBlank() ? tableMetadata.getName() : databaseName + "." + tableMetadata.getName());
+    }
+
+    /** What the toolbar, the menus and the shortcuts can do now. */
+    private Set<Command> enabledCommands() {
+        Set<Command> enabled = EnumSet.noneOf(Command.class);
+        if (disposed) return enabled;
+        boolean rows = dataTable.getRowCount() > 0, selection = dataTable.getSelectedRowCount() > 0 && dataTable.getSelectedColumnCount() > 0;
+        if (dataTable.getColumnCount() > 0) enabled.addAll(List.of(Command.COLUMNS, Command.INSPECT));
+        if (inspectorVisible) enabled.add(Command.INSPECT);
+        if (dataTable.getSelectedColumnCount() > 0 || dataTable.getSelectedHeaderColumn() >= 0) enabled.add(Command.HIDE_COLUMN);
+        if (rows) enabled.add(Command.SHOW_RECORD);
+        if (aggregates.isVisible()) enabled.add(Command.COPY_AGGREGATE);
+        if (isBusy()) return enabled;
+        enabled.addAll(List.of(Command.RELOAD, Command.COUNT_ROWS, Command.EXPORT, Command.CONSOLE, Command.RUN_SCRIPT, Command.VIEW_DDL));
+        if (prevPageBtn.isEnabled()) enabled.add(Command.PREVIOUS_PAGE);
+        if (nextPageBtn.isEnabled()) enabled.add(Command.NEXT_PAGE);
+        if (commitReady) enabled.add(Command.COMMIT);
+        if (tableModel.grid().hasChanges()) enabled.add(Command.REVERT_ALL);
+        if (tableUnavailable || tableMetadata.isView()) return enabled;
+        enabled.addAll(List.of(Command.ADD_ROW, Command.TRUNCATE));
+        if (clipboard.canPaste()) enabled.add(Command.PASTE_ROWS);
+        if (!selection) return enabled;
+        enabled.add(Command.DELETE_ROWS);
+        List<int[]> cells = selectedCells();
+        if (cells.stream().anyMatch(cell -> canSetNull(cell[0], cell[1]))) enabled.add(Command.SET_NULL);
+        if (cells.stream().anyMatch(cell -> canUseDefault(cell[0], cell[1]))) enabled.add(Command.USE_DEFAULT);
+        GridModel grid = tableModel.grid();
+        if (grid.hasChanges() && cells.stream().anyMatch(cell -> grid.isNew(cell[0]) || grid.isDeleted(cell[0]) || grid.isModified(cell[0], cell[1])))
+            enabled.add(Command.REVERT_SELECTED);
+        return enabled;
+    }
+
+    /** Runs a command from the toolbar, a menu, a shortcut or Find Action; {@code anchor} is the clicked toolbar button, if any. */
+    void perform(Command command, Component anchor) {
+        if (disposed) return;
+        switch (command) {
+            case RELOAD -> loadData();
+            case PREVIOUS_PAGE -> { if (currentPage > 1) loadData(currentPage - 1, pageSize); }
+            case NEXT_PAGE -> loadData(currentPage + 1, pageSize);
+            case COUNT_ROWS -> countRows();
+            case ADD_ROW -> {
+                if (isBusy() || tableUnavailable || !finishCellEditing()) return;
+                tableModel.addRow();
+                updatePendingChangesState();
+            }
+            case DELETE_ROWS -> deleteSelectedRows();
+            case PASTE_ROWS -> clipboard.pasteAsNewRows();
+            case SET_NULL -> stageSelected("Set NULL on ", this::canSetNull, null);
+            case USE_DEFAULT -> stageSelected("Use Default in ", this::canUseDefault, RowDefaults.Value.USE_DEFAULT);
+            case COMMIT -> commitChanges();
+            case REVERT_ALL -> revertAll();
+            case REVERT_SELECTED -> {
+                if (isBusy() || !finishCellEditing()) return;
+                List<int[]> cells = selectedCells();
+                tableModel.revert(cells.stream().map(cell -> cell[0]).distinct().toList(), cells.stream().map(cell -> cell[1]).distinct().toList());
+                updatePendingChangesState();
+            }
+            case COLUMNS -> showColumnsPopup(anchor);
+            case HIDE_COLUMN -> hideSelectedColumns();
+            case INSPECT -> toggleInspector();
+            case SHOW_RECORD -> openRecord();
+            case COPY_AGGREGATE -> aggregates.copyShown();
+            case EXPORT -> {
+                Component button = anchor != null ? anchor : toolbarButton(Command.EXPORT);
+                TableEditorActions.show(TableEditorActions.exportMenu(), this, button == null ? this : button);
+            }
+            case CONSOLE -> openSqlConsole();
+            case RUN_SCRIPT -> com.segfault03.ideadb.dialog.SqlScriptDialog.show(project, config, databaseName);
+            case VIEW_DDL -> showCreateTableDialog();
+            case TRUNCATE -> truncateCurrentTable();
+        }
+    }
+
+    private interface CellTest { boolean test(int row, int column); }
+
+    /** Sets every selected cell that allows it to one value, as one undo step. */
+    private void stageSelected(String label, CellTest allowed, Object value) {
+        if (isBusy() || !finishCellEditing()) return;
+        List<int[]> cells = selectedCells().stream().filter(cell -> allowed.test(cell[0], cell[1])).toList();
+        if (cells.isEmpty()) return;
+        tableModel.step(label + cells.size() + (cells.size() == 1 ? " Cell" : " Cells"), () -> cells.forEach(cell -> tableModel.setValueAt(value, cell[0], cell[1])));
+    }
+
+    private void revertAll() {
+        if (isBusy()) return;
+        if (cellDetails != null) cellDetails.cancelEditing();
+        if (dataTable.isEditing()) dataTable.getCellEditor().cancelCellEditing();
+        tableModel.revert();
+        updatePendingChangesState();
+        loadData();
+    }
+
+    /** Applies a state change to the toolbars at once instead of on the platform's next periodic update. */
+    private void updateToolbars() {
+        for (JComponent toolbar : toolbars)
+            if (toolbar.isShowing() && toolbar instanceof com.intellij.openapi.actionSystem.ActionToolbar actions) actions.updateActionsAsync();
+    }
+
+    /** The command's button in the view toolbar, or null while it sits in the overflow. */
+    private Component toolbarButton(Command command) {
+        for (Component component : toolbars.get(1).getComponents())
+            if (component.isShowing() && component instanceof com.intellij.openapi.actionSystem.impl.ActionButton button
+                    && command.text.equals(button.getPresentation().getText())) return component;
+        return null;
+    }
+
+    private static void showShortcutOnHover(JButton button, String text, Command command) {
+        button.addMouseListener(new MouseAdapter() {
+            @Override public void mouseEntered(MouseEvent event) { button.setToolTipText(TableEditorActions.withShortcut(text, command)); }
+        });
     }
 
     private boolean isBusy() { return mutationRunning || readRunning; }
@@ -1861,42 +1825,11 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
             enabledBeforeOperation.clear();
         }
         dataTable.setEnabled(!isBusy() && !tableUnavailable);
-        addRowBtn.setEnabled(!isBusy() && !tableUnavailable && !tableMetadata.isView());
         updatePendingChangesState();
         updateContextActions();
     }
 
-    private void showExportMenu(Component invoker) {
-        JPopupMenu menu = DatabaseUi.popupMenu();
-
-        addExportFormats(menu,"Current page (includes pending edits)",ExportScope.PAGE);
-        addExportFormats(menu,"Selected rows (includes pending edits)",ExportScope.SELECTED);
-        addExportFormats(menu,"All persisted rows (current filter)",ExportScope.ALL_PERSISTED);
-
-        menu.addSeparator();
-
-        JMenuItem viewCreateItem = new JMenuItem("View CREATE TABLE…", AllIcons.Actions.ShowAsTree);
-        viewCreateItem.addActionListener(e -> showCreateTableDialog());
-        menu.add(viewCreateItem);
-
-        menu.show(invoker, 0, invoker.getHeight());
-    }
-
-    private void addExportFormats(JPopupMenu menu,String label,ExportScope scope) {
-        JMenu submenu=DatabaseUi.submenu(label);
-        boolean available = !isBusy() && !disposed
-                && (scope != ExportScope.SELECTED || dataTable.getSelectedRowCount() > 0)
-                && (scope != ExportScope.PAGE || tableModel.getRowCount() > 0);
-        submenu.setEnabled(available);
-        for(String format:new String[]{"csv","json","sql"}) {
-            JMenuItem item=new JMenuItem(format.toUpperCase(java.util.Locale.ROOT) + "…");
-            item.setEnabled(available);
-            item.addActionListener(event -> exportData(format,scope)); submenu.add(item);
-        }
-        menu.add(submenu);
-    }
-
-    private void exportData(String format,ExportScope scope) {
+    void exportData(String format,ExportScope scope) {
         if(disposed || isBusy() || !finishCellEditing()) return;
         List<List<Object>> rows = new ArrayList<>();
         if(scope==ExportScope.SELECTED) {

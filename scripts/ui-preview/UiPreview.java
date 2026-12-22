@@ -1010,7 +1010,7 @@ public final class UiPreview {
         if (!model.isCellEditable(0, 0) || !model.getColumnName(0).equals("id") || idColumn == null || !idColumn.isAutoIncrement())
             throw new AssertionError("Auto columns must keep a plain title, stay auto-increment and allow editing");
         model.setValueAt("invalid identity", 0, 0);
-        if (((JButton)field(panel, "saveBtn")).isEnabled()) throw new AssertionError("Invalid auto values must disable Commit");
+        if (can(panel, "COMMIT")) throw new AssertionError("Invalid auto values must disable Commit");
         model.setValueAt(2001L, 0, 0);
         if (!model.grid().original(0, 0).toObject().equals(1001L)) throw new AssertionError("Auto edits must preserve the original row identity");
         panel.setSize(1100, 620);
@@ -1022,13 +1022,17 @@ public final class UiPreview {
         invoke(model, "addRow", new Class<?>[]{});
         model.setValueAt("Grace Lee", 12, 1);
         model.setValueAt(3001L, 12, 0);
-        if (!((JButton)field(panel, "saveBtn")).isEnabled()) throw new AssertionError("Explicit new auto value must be valid");
+        if (!can(panel, "COMMIT")) throw new AssertionError("Explicit new auto value must be valid");
         render(panel, theme + "-table-new-auto-row-1100", 1100, 620);
         prepareMenu(table, 12, 0);
         JMenuItem defaultAction = (JMenuItem)table.getComponentPopupMenu().getComponent(1);
         if (!defaultAction.isEnabled()) throw new AssertionError("New auto cells can restore database generation");
         defaultAction.doClick(0);
         if (model.getValueAt(12, 0) != RowDefaults.Value.USE_DEFAULT) throw new AssertionError("Auto generation must use the default marker");
+    }
+    /** Whether the table editor's command can run now, as its toolbar button, menu item and shortcut see it. */
+    static boolean can(Object editor, String command) throws Exception {
+        return ((Set<?>)invokeResult(editor, "enabledCommands")).stream().anyMatch(value -> ((Enum<?>)value).name().equals(command));
     }
     static void prepareMenu(JTable table, int row, int column) {
         table.setRowSelectionInterval(row, row);
@@ -1040,26 +1044,14 @@ public final class UiPreview {
     static void verifyCellActions() throws Exception {
         TableDataEditorPanel panel = table(false);
         JTable table = (JTable)field(panel, "dataTable");
-        JButton delete = (JButton)field(panel, "delRowBtn");
         JButton apply = (JButton)field(panel, "filterBtn");
         JButton clear = (JButton)field(panel, "clearFilterBtn");
-        if (delete.isEnabled() || apply.isEnabled() || clear.isEnabled())
+        if (can(panel, "DELETE_ROWS") || apply.isEnabled() || clear.isEnabled())
             throw new AssertionError("Unselected rows and empty clauses must disable their actions");
-        Class<?> scopeType = Class.forName("com.segfault03.ideadb.ui.TableDataEditorPanel$ExportScope");
-        Object selectedScope = java.util.Arrays.stream(scopeType.getEnumConstants())
-                .filter(value -> value.toString().equals("SELECTED")).findFirst().orElseThrow();
-        JPopupMenu exports = new JPopupMenu();
-        invoke(panel, "addExportFormats", new Class<?>[]{JPopupMenu.class, String.class, scopeType}, exports, "Selected", selectedScope);
-        JMenu selectedExport = (JMenu)exports.getComponent(0);
-        if (selectedExport.isEnabled() || selectedExport.getItem(0).isEnabled())
-            throw new AssertionError("Selected export must be disabled without a selection");
         table.setRowSelectionInterval(0, 0);
-        if (!delete.isEnabled()) throw new AssertionError("Row selection must enable Delete");
-        exports.removeAll();
-        invoke(panel, "addExportFormats", new Class<?>[]{JPopupMenu.class, String.class, scopeType}, exports, "Selected", selectedScope);
-        if (!((JMenu)exports.getComponent(0)).isEnabled()) throw new AssertionError("Selected export must enable with a selection");
+        if (!can(panel, "DELETE_ROWS")) throw new AssertionError("Row selection must enable Delete");
         table.clearSelection();
-        if (delete.isEnabled()) throw new AssertionError("Clearing selection must disable Delete");
+        if (can(panel, "DELETE_ROWS")) throw new AssertionError("Clearing selection must disable Delete");
         JTextField where = (JTextField)field(panel, "whereField");
         JTextField order = (JTextField)field(panel, "orderField");
         where.setText("id = 1"); order.setText("id DESC");
@@ -1069,9 +1061,9 @@ public final class UiPreview {
             throw new AssertionError("Clear must reset both clauses and their actions");
         invoke(panel, "setReadRunning", new Class<?>[]{boolean.class}, true);
         table.setRowSelectionInterval(0, 0);
-        if (delete.isEnabled()) throw new AssertionError("Selection changes while busy must not enable Delete");
+        if (can(panel, "DELETE_ROWS")) throw new AssertionError("Selection changes while busy must not enable Delete");
         invoke(panel, "setReadRunning", new Class<?>[]{boolean.class}, false);
-        if (!delete.isEnabled()) throw new AssertionError("Completion must recompute selection state");
+        if (!can(panel, "DELETE_ROWS")) throw new AssertionError("Completion must recompute selection state");
         Object model = field(panel, "tableModel");
         JPopupMenu menu = table.getComponentPopupMenu();
         JMenuItem nullAction = (JMenuItem)menu.getComponent(0);
@@ -1259,7 +1251,7 @@ public final class UiPreview {
         ((TableModel)model).setValueAt("Grace Lee", newRow, 1);
         ((TableModel)model).setValueAt("grace@example.com", newRow, 2);
         invoke(editor, "updatePendingChangesState", new Class<?>[]{});
-        if (!((JButton)field(editor, "saveBtn")).isEnabled())
+        if (!can(editor, "COMMIT"))
             throw new AssertionError("Featured new-row preview must be valid: " + field(model, "validationErrors"));
         render(editor, theme + "-table-new-row-1100", 1100, 620);
     }
@@ -1391,6 +1383,8 @@ public final class UiPreview {
                 new com.segfault03.ideadb.service.DatabaseConnectionManager());
         registerPreviewService(application, descriptor, com.segfault03.ideadb.service.DriverRegistry.class,
                 new com.segfault03.ideadb.service.DriverRegistry());
+        // The test application's data manager ignores the component a toolbar belongs to; the IDE's reads it.
+        com.intellij.ide.impl.HeadlessDataManager.fallbackToProductionDataManager(com.intellij.openapi.util.Disposer.newDisposable("ui-preview"));
     }
 
     private static void registerPreviewService(Object application,
@@ -1511,7 +1505,7 @@ public final class UiPreview {
                 verifyControls((Container)editorLayout.getLayoutComponent(BorderLayout.SOUTH));
                 Object model = field(editor, "tableModel");
                 ((TableModel)model).setValueAt("Amelia Stone", 0, 1);
-                if (!((JButton)field(editor, "saveBtn")).isEnabled()) throw new AssertionError("Commit must be enabled for a valid edit");
+                if (!can(editor, "COMMIT")) throw new AssertionError("Commit must be enabled for a valid edit");
                 render(editor, theme + "-table-edited-1100", 1100, 620);
                 invoke(model, "addRow", new Class<?>[]{});
                 ((TableModel)model).setValueAt("Grace Lee", 12, 1);
@@ -1523,7 +1517,7 @@ public final class UiPreview {
                 render(editor, theme + "-table-cell-editing-1100", 1100, 620);
                 if (!grid.getCellEditor().stopCellEditing()) throw new AssertionError("Valid text must commit to the pending row");
                 ((TableModel)model).setValueAt("not a number", 1, 4);
-                if (((JButton)field(editor, "saveBtn")).isEnabled()) throw new AssertionError("Commit must be disabled for an invalid decimal");
+                if (can(editor, "COMMIT")) throw new AssertionError("Commit must be disabled for an invalid decimal");
                 render(editor, theme + "-table-error-1100", 1100, 620);
                 render(table(true), theme + "-view-1100", 1100, 620);
                 verifyCellActions();

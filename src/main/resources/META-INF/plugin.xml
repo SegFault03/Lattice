@@ -66,6 +66,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <errorHandler implementation="com.segfault03.ideadb.release.GitHubErrorReporter"/>
         <postStartupActivity implementation="com.segfault03.ideadb.release.ReleaseNotesStartupActivity"/>
+        <actionPromoter implementation="com.segfault03.ideadb.ui.TableEditorActions$Promoter"/>
         <notificationGroup id="Lattice updates" displayType="BALLOON"/>
         <notificationGroup id="Lattice SQL editor" displayType="BALLOON"/>
         <notificationGroup id="Lattice tables" displayType="BALLOON"/>
@@ -219,6 +220,129 @@
                 description="Add a connection for a database that application.yml, application.properties or persistence.xml points at">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <!-- The table editor's commands, in no menu; the keymap lists them as one group. -->
+        <group id="com.segfault03.lattice.table" text="Lattice Table Editor">
+            <action id="com.segfault03.lattice.table.reload"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Reload"
+                    text="Reload Page"
+                    description="Reload the current page of the table">
+                <keyboard-shortcut first-keystroke="control F5" keymap="$default"/>
+                <keyboard-shortcut first-keystroke="meta R" keymap="Mac OS X" replace-all="true"/>
+                <keyboard-shortcut first-keystroke="meta R" keymap="Mac OS X 10.5+" replace-all="true"/>
+            </action>
+            <action id="com.segfault03.lattice.table.previousPage"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$PreviousPage"
+                    text="Previous Page"
+                    description="Load the previous page of the table">
+                <keyboard-shortcut first-keystroke="control alt UP" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.nextPage"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$NextPage"
+                    text="Next Page"
+                    description="Load the next page of the table">
+                <keyboard-shortcut first-keystroke="control alt DOWN" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.countRows"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$CountRows"
+                    text="Count Rows"
+                    description="Count the rows that match the current filter"/>
+            <action id="com.segfault03.lattice.table.addRow"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$AddRow"
+                    text="Add Row"
+                    description="Add a new row; it is written on Commit">
+                <keyboard-shortcut first-keystroke="alt INSERT" keymap="$default"/>
+                <keyboard-shortcut first-keystroke="meta N" keymap="Mac OS X" replace-all="true"/>
+                <keyboard-shortcut first-keystroke="meta N" keymap="Mac OS X 10.5+" replace-all="true"/>
+            </action>
+            <action id="com.segfault03.lattice.table.deleteRows"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$DeleteRows"
+                    text="Delete Rows"
+                    description="Mark the selected rows for deletion, or restore them; Commit deletes them">
+                <keyboard-shortcut first-keystroke="control Y" keymap="$default"/>
+                <keyboard-shortcut first-keystroke="meta BACK_SPACE" keymap="Mac OS X" replace-all="true"/>
+                <keyboard-shortcut first-keystroke="meta BACK_SPACE" keymap="Mac OS X 10.5+" replace-all="true"/>
+            </action>
+            <action id="com.segfault03.lattice.table.pasteAsNewRows"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$PasteRows"
+                    text="Paste as New Rows"
+                    description="Add the copied rows as new rows">
+                <keyboard-shortcut first-keystroke="control shift V" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.setNull"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$SetNull"
+                    text="Set to NULL"
+                    description="Set the selected cells to NULL"/>
+            <action id="com.segfault03.lattice.table.useDefault"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$UseDefault"
+                    text="Use Database Default"
+                    description="Let the database fill in the selected cells"/>
+            <action id="com.segfault03.lattice.table.commit"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Commit"
+                    text="Commit"
+                    description="Write pending changes to the database">
+                <keyboard-shortcut first-keystroke="control ENTER" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.revertAll"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$RevertAll"
+                    text="Revert All"
+                    description="Discard every pending change and reload the page"/>
+            <action id="com.segfault03.lattice.table.revertSelected"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$RevertSelected"
+                    text="Revert Selected"
+                    description="Discard the pending changes in the selected cells">
+                <keyboard-shortcut first-keystroke="control alt Z" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.columns"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Columns"
+                    text="Columns"
+                    description="Show, hide, order and pin columns">
+                <keyboard-shortcut first-keystroke="control F12" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.hideColumn"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$HideColumn"
+                    text="Hide Column"
+                    description="Hide the selected columns">
+                <keyboard-shortcut first-keystroke="control 0" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.inspect"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Inspect"
+                    text="Inspect"
+                    description="Show or hide the panel with the selected cell or row">
+                <keyboard-shortcut first-keystroke="alt ENTER" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.showRecord"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$ShowRecord"
+                    text="Show Record"
+                    description="Show every field of the selected row">
+                <keyboard-shortcut first-keystroke="shift ENTER" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.copyAggregate"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$CopyAggregate"
+                    text="Copy Aggregate"
+                    description="Copy the aggregate the footer shows for the selection">
+                <keyboard-shortcut first-keystroke="control shift C" keymap="$default"/>
+            </action>
+            <action id="com.segfault03.lattice.table.export"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Export"
+                    text="Export"
+                    description="Export the page, the selected rows or every persisted row"/>
+            <action id="com.segfault03.lattice.table.console"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Console"
+                    text="Open Console"
+                    description="Open a SQL console for this connection"/>
+            <action id="com.segfault03.lattice.table.runScript"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$RunScript"
+                    text="Run SQL Script…"
+                    description="Run a SQL script file on this connection"/>
+            <action id="com.segfault03.lattice.table.viewDdl"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$ViewDdl"
+                    text="View CREATE TABLE…"
+                    description="Show the table's CREATE TABLE statement"/>
+            <action id="com.segfault03.lattice.table.truncate"
+                    class="com.segfault03.ideadb.ui.TableEditorActions$Truncate"
+                    text="Truncate Table…"
+                    description="Delete every row of the table"/>
+        </group>
         <action id="com.segfault03.lattice.whatsNew"
                 class="com.segfault03.ideadb.ui.OpenReleaseNotesAction"
                 text="What's New in Lattice"

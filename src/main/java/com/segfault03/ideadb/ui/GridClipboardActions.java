@@ -5,11 +5,8 @@ import com.intellij.ide.CopyProvider;
 import com.intellij.ide.PasteProvider;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.actionSystem.ActionUpdateThread;
-import com.intellij.openapi.actionSystem.AnActionEvent;
-import com.intellij.openapi.actionSystem.CustomShortcutSet;
 import com.intellij.openapi.actionSystem.DataContext;
 import com.intellij.openapi.ide.CopyPasteManager;
-import com.intellij.openapi.project.DumbAwareAction;
 import com.segfault03.ideadb.grid.GridClipboard;
 import com.segfault03.ideadb.grid.GridModel;
 import com.segfault03.ideadb.grid.GridTableModel;
@@ -51,7 +48,6 @@ final class GridClipboardActions implements CopyProvider, PasteProvider {
     static final String COLUMN_NAMES_KEY = "lattice.grid.copyColumnNames";
     private static final KeyStroke COPY = KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.CTRL_DOWN_MASK);
     private static final KeyStroke PASTE = KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK);
-    private static final KeyStroke PASTE_ROWS = KeyStroke.getKeyStroke(KeyEvent.VK_V, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
 
     private final JTable table;
     private final GridTableModel model;
@@ -84,23 +80,11 @@ final class GridClipboardActions implements CopyProvider, PasteProvider {
         pasteItem.setAccelerator(PASTE);
         pasteItem.setToolTipText("Overwrite from the selected cell; staged until Commit");
         pasteItem.addActionListener(event -> paste());
-        pasteRowsItem.setAccelerator(PASTE_ROWS);
         pasteRowsItem.setToolTipText("Add a new row per clipboard row; staged until Commit");
         pasteRowsItem.addActionListener(event -> pasteAsNewRows());
         // Outside the IDE's keymap (previews, tests) the table's own bindings run the same commands.
         table.getActionMap().put("copy", action(() -> copy(GridClipboard.Format.TSV, false)));
         table.getActionMap().put("paste", action(this::paste));
-        table.getInputMap(JComponent.WHEN_FOCUSED).put(PASTE_ROWS, "lattice.pasteAsNewRows");
-        table.getActionMap().put("lattice.pasteAsNewRows", action(this::pasteAsNewRows));
-    }
-
-    /** Ctrl+Shift+V is the IDE's Paste from History; inside the grid it pastes new rows. */
-    void registerShortcuts(com.intellij.openapi.Disposable parent) {
-        new DumbAwareAction() {
-            @Override public void actionPerformed(@NotNull AnActionEvent event) { pasteAsNewRows(); }
-            @Override public void update(@NotNull AnActionEvent event) { event.getPresentation().setEnabled(canPaste()); }
-            @Override public @NotNull ActionUpdateThread getActionUpdateThread() { return ActionUpdateThread.EDT; }
-        }.registerCustomShortcutSet(new CustomShortcutSet(PASTE_ROWS), table, parent);
     }
 
     /** Adds Copy, Copy As, Paste and Paste as New Rows at the top of the cell menu. */
@@ -113,6 +97,7 @@ final class GridClipboardActions implements CopyProvider, PasteProvider {
 
     /** Called as the cell menu opens. */
     void updateMenu() {
+        pasteRowsItem.setAccelerator(TableEditorActions.keyStroke(TableEditorActions.Command.PASTE_ROWS));
         boolean selection = hasSelection();
         copyItem.setEnabled(selection);
         copyAsMenu.setEnabled(selection);
@@ -230,7 +215,7 @@ final class GridClipboardActions implements CopyProvider, PasteProvider {
         return rows.isEmpty() ? null : rows;
     }
 
-    private boolean canPaste() {
+    boolean canPaste() {
         return host.editable() && CopyPasteManager.getInstance().areDataFlavorsAvailable(DataFlavor.stringFlavor);
     }
 
