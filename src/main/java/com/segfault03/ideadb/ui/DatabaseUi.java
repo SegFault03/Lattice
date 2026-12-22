@@ -143,6 +143,18 @@ public final class DatabaseUi {
         };
     }
 
+    /**
+     * Shows {@code item} at {@code index}, or takes it out of the menu. IDEA's popup layout logs an error for every
+     * item that is hidden with {@code setVisible(false)}.
+     */
+    static void showItem(JPopupMenu menu, JMenuItem item, int index, boolean shown) {
+        boolean present = menu.getComponentIndex(item) >= 0;
+        if (present == shown) return;
+        if (!shown) { menu.remove(item); return; }
+        SwingUtilities.updateComponentTreeUI(item); // the theme may have changed while the item was out
+        menu.insert(item, index);
+    }
+
     /** Every connection entry point offers the same database choice. */
     public static JPopupMenu connectionMenu(Consumer<DatabaseType> choose) {
         JPopupMenu menu = popupMenu();

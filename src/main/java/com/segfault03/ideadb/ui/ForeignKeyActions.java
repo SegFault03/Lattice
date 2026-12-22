@@ -150,10 +150,10 @@ final class ForeignKeyActions {
     }
 
     /** Names the menu items after the lead cell: what Go to opens, and whose referencing rows Find lists. */
-    void updateMenu() {
+    void updateMenu(JPopupMenu menu) {
         int[] cell = leadCell();
         Jump jump = cell == null ? null : jump(cell[1], selectedRows(cell[0]));
-        goToItem.setVisible(jump != null);
+        DatabaseUi.showItem(menu, goToItem, 0, jump != null);
         if (jump != null) {
             String target = jump.reference().table();
             goToItem.setText(jump.possible() ? "Go to " + ForeignKeyJump.target(target, jump.reference().column(), jump.shown())

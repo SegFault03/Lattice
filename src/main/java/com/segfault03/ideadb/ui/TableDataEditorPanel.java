@@ -410,8 +410,8 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
                         inspectItem, Command.INSPECT, recordItem, Command.SHOW_RECORD).forEach((item, command) -> item.setAccelerator(TableEditorActions.keyStroke(command)));
                 nullBtn.setEnabled(commands.contains(Command.SET_NULL));
                 clipboard.updateMenu();
-                foreignKeys.updateMenu();
-                updateUndoItems(undoItem, undoToMenu, redoItem);
+                foreignKeys.updateMenu(cellMenu);
+                updateUndoItems(cellMenu, undoItem, undoToMenu, redoItem);
                 updateQuickFilterItems(filterItem, excludeItem);
                 inspectItem.setEnabled(row >= 0 && col >= 0 && !disposed);
                 deleteItem.setEnabled(commands.contains(Command.DELETE_ROWS));
@@ -1685,7 +1685,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
     }
 
     /** Undo and Redo name their step; Undo To lists the steps, newest first, when there are two or more. */
-    private void updateUndoItems(JMenuItem undoItem, JMenu undoToMenu, JMenuItem redoItem) {
+    private void updateUndoItems(JPopupMenu menu, JMenuItem undoItem, JMenu undoToMenu, JMenuItem redoItem) {
         List<String> steps = tableModel.grid().undoLabels();
         String redoLabel = tableModel.grid().redoLabel();
         boolean allowed = canUndo();
@@ -1694,7 +1694,7 @@ public class TableDataEditorPanel extends JPanel implements AutoCloseable, com.i
         redoItem.setText(redoLabel == null ? "Redo" : "Redo " + redoLabel);
         redoItem.setEnabled(allowed && redoLabel != null);
         undoToMenu.removeAll();
-        undoToMenu.setVisible(steps.size() > 1);
+        DatabaseUi.showItem(menu, undoToMenu, menu.getComponentIndex(undoItem) + 1, steps.size() > 1);
         undoToMenu.setEnabled(allowed);
         for (int i = 0; i < steps.size(); i++) {
             int count = i + 1;

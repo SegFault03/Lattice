@@ -118,6 +118,55 @@ class DatabaseUiTest {
         for (var listener : popup.getPopupMenuListeners()) listener.popupMenuWillBecomeInvisible(new javax.swing.event.PopupMenuEvent(popup));
     }
 
+    @Test void aMenuItemThatDoesNotApplyLeavesTheMenuAndReturnsToItsPlace() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JPopupMenu menu = DatabaseUi.popupMenu();
+            JMenuItem undo = menu.add(new JMenuItem("Undo"));
+            JMenu undoTo = DatabaseUi.submenu("Undo To");
+            menu.add(undoTo);
+            JMenuItem redo = menu.add(new JMenuItem("Redo"));
+            DatabaseUi.showItem(menu, undoTo, 1, false);
+            DatabaseUi.showItem(menu, undoTo, 1, false);
+            assertArrayEquals(new Component[]{undo, redo}, menu.getComponents(), "IDEA logs an error for a hidden item left in the menu");
+            DatabaseUi.showItem(menu, undoTo, 1, true);
+            DatabaseUi.showItem(menu, undoTo, 1, true);
+            assertArrayEquals(new Component[]{undo, undoTo, redo}, menu.getComponents());
+        });
+    }
+
+    @Test void footerControlsStayOnOneLineWhenTheirTextGrowsAndWrapOnlyWhenTheRowIsTooNarrow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel page = new JLabel("Page 1");
+            JPanel navigation = new JPanel(new WrapLayout(FlowLayout.LEFT, 4, 0));
+            navigation.add(DatabaseUi.group(new JLabel("Rows 100")));
+            navigation.add(DatabaseUi.group(page));
+            JPanel east = new JPanel(new WidthAwareBorderLayout());
+            east.add(navigation, BorderLayout.EAST);
+            JPanel row = new JPanel(new WidthAwareBorderLayout());
+            row.add(new JLabel("Ready"), BorderLayout.CENTER);
+            row.add(east, BorderLayout.EAST);
+            int oneLine = heightAt(row, 900);
+            page.setText("Page 1 of 12,345");
+            assertEquals(oneLine, heightAt(row, 900), "Longer page text must not wrap a wide footer");
+            assertTrue(heightAt(row, 130) > oneLine, "A narrow footer must wrap");
+            assertEquals(oneLine, heightAt(row, 900), "Widening the footer must bring back one line");
+        });
+    }
+
+    /** The row's preferred height after two layout passes at {@code width}, as in a resized window. */
+    private static int heightAt(JPanel row, int width) {
+        for (int pass = 0; pass < 2; pass++) {
+            row.setSize(width, Math.max(1, row.getPreferredSize().height));
+            layOut(row);
+        }
+        return row.getPreferredSize().height;
+    }
+
+    private static void layOut(Container container) {
+        container.doLayout();
+        for (Component child : container.getComponents()) if (child instanceof Container nested) layOut(nested);
+    }
+
     @Test void emptyAndCommentOnlySqlCannotRunButExecutableCommentsAndStatementsCan() {
         for (String sql : new String[]{"", " \n\t", "; ;", "-- Write your query\n", "/* explanation */ ; # comment\r\n", "/* unfinished"})
             assertFalse(SqlQueryConsolePanel.hasExecutableSql(sql), sql);

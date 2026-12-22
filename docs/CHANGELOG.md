@@ -23,6 +23,7 @@ Patch notes are selected by the exact release version, including prerelease suff
 - Saving or removing a connection no longer blocks the IDE while the system keychain responds.
 - Closing the script dialog during a run no longer waits for the driver's cancel.
 - Grid columns fit their values once rows first load into a table that opened empty.
+- The table editor's **Rows** and page controls stay on one line when the page text grows.
 - Hints and secondary text meet 4.5:1 contrast in light and dark themes.
 - A disabled **Stage change** no longer looks like an available action.
 
