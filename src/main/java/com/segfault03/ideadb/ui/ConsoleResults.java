@@ -11,6 +11,7 @@ import com.segfault03.ideadb.model.ConnectionConfig;
 import com.segfault03.ideadb.model.QueryResult;
 
 import javax.swing.*;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
@@ -217,6 +218,8 @@ final class ConsoleResults extends JPanel {
             }
             for (ResultPage page : pages) page.update(run.contains(page.statement), pages.size() > 1);
             if (wanted.contains(selected)) tabs.setSelectedComponent(selected);
+            // The platform's layout keeps the size the open tab's place had before, so measure the new titles first.
+            if (tabs.getLayout() instanceof BasicTabbedPaneUI.TabbedPaneLayout layout) layout.calculateLayoutInfo();
         } finally {
             adjusting = false;
         }

@@ -1,5 +1,6 @@
 package com.segfault03.ideadb.sql.run;
 
+import com.intellij.ide.ui.laf.darcula.ui.DarculaTabbedPaneUI;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.editor.markup.GutterIconRenderer;
@@ -9,6 +10,7 @@ import com.intellij.testFramework.TestActionEvent;
 import com.intellij.ui.EditorTextField;
 import com.intellij.ui.InlineBanner;
 import com.intellij.ui.components.labels.LinkLabel;
+import com.intellij.util.ReflectionUtil;
 import com.intellij.util.ui.UIUtil;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
 import com.segfault03.ideadb.sql.H2SqlFixtureTestCase;
@@ -21,6 +23,9 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
+import javax.swing.plaf.TabbedPaneUI;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -239,6 +244,23 @@ public class SqlConsoleRunFixtureTest extends H2SqlFixtureTestCase {
         PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
         assertEquals(List.of("Everyone (3)", "Messages", "CUSTOMERS (1)"), tabs());
         assertEquals("Messages", open());
+    }
+
+    /** The platform's layout gives the open tab the size it had before, which was another tab's. */
+    public void testATabThatTakesThePlaceOfAnotherHasRoomForItsTitle() throws Exception {
+        tabbed().setUI((TabbedPaneUI) DarculaTabbedPaneUI.createUI(tabbed()));
+        tabbed().setSize(900, 300);
+        for (String sql : List.of("update CUSTOMERS set STATUS = 'x' where ID = 1", "-- Customers by the day they joined\nselect ID from CUSTOMERS")) {
+            editor(sql, "CUSTOMERS");
+            press("runBtn");
+            waitForRun();
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+            tabbed().doLayout();
+            // Not getBoundsAt, which measures again.
+            Rectangle tab = ReflectionUtil.getField(BasicTabbedPaneUI.class, tabbed().getUI(), Rectangle[].class, "rects")[0];
+            int title = tabbed().getFontMetrics(tabbed().getFont()).stringWidth(open());
+            assertTrue(open() + ": " + tab.width + " for " + title, tab.width > title);
+        }
     }
 
     public void testRunAllKeepsWhatAStatementLeavesInTheSession() throws Exception {
