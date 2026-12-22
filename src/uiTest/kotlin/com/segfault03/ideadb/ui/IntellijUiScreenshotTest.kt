@@ -2573,7 +2573,7 @@ class IntellijUiScreenshotTest {
         println("Column Composer: real creation, order, keys, identity, precision, defaults, hidden drafts, validation, cancellation, busy animation and retry verified in the running IDE")
     }
 
-    /** Send to Console, Explain Statement and Run and Roll Back on a project .sql file bound to the HSQLDB fixture. */
+    /** The run actions by their default shortcuts, and bracket and quote matching, on a project .sql file bound to the HSQLDB fixture. */
     private fun Driver.verifySqlEditorRunActions(frame: IdeaFrameUI, root: UiComponent, fixture: JdbcUiFixture, directory: Path) {
         openConnectionMenu(root, frame, "HSQLDB…")
         frame.x(DialogUiComponent::class.java) { byTitle("New connection") }.waitFound().also { dialog ->
@@ -2604,8 +2604,12 @@ class IntellijUiScreenshotTest {
             }
             return offset
         }
-        // Asynchronous, against the editor: the actions open modal dialogs.
-        fun run(actionId: String) = invokeAction("com.segfault03.lattice.sql.run.$actionId", false, editor.component)
+        // Real key presses, so the keymap and the IDE's other actions on the same keys take part.
+        fun press(key: Int, vararg modifiers: Int) = pressKeys(*modifiers, key)
+        val all = intArrayOf(KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_SHIFT)
+        fun sendToConsole() = press(KeyEvent.VK_G, *all)
+        fun explain() = press(KeyEvent.VK_X, *all)
+        fun runAndRollBack() = press(KeyEvent.VK_ENTER, *all)
         fun dialog(title: String) = frame.x(DialogUiComponent::class.java) { byTitle(title) }.waitFound()
         fun valueField(name: String) = frame.x(JTextFieldUI::class.java) { byAccessibleName("Value of $name") }.waitFound(15.seconds)
         fun textOf(component: UiComponent): String = cast(component.component, JTextComponent::class).getText()
@@ -2621,7 +2625,7 @@ class IntellijUiScreenshotTest {
         }
         editor.rightClick(Point(caretPoint.x + 2, caretPoint.y + 6))
         frame.x { byVisibleText("Lattice SQL") }.waitFound().moveMouse()
-        waitUntil("Lattice SQL submenu open") { frame.xx { byVisibleText("Run and Roll Back") }.list().isNotEmpty() }
+        waitUntil("Lattice SQL submenu open") { frame.xx { contains(byVisibleText("Run and Roll Back")) }.list().isNotEmpty() }
         captureScreen(directory.resolve("sql-editor-context-menu.png"))
         pressEscape(); pressEscape()
 
@@ -2639,7 +2643,7 @@ class IntellijUiScreenshotTest {
 
         // Send to Console: the statement lands in the console as written, parameters and all, and is not run.
         caretAt("SELECT ID")
-        run("sendToConsole")
+        sendToConsole()
         val console = frame.x { byJavaClass("com.segfault03.ideadb.ui.SqlQueryConsolePanel") }.waitFound()
         // The console's input is the embedded SQL editor in a real IDE, a plain text area only where that is unavailable.
         val consoleText = console.x {
@@ -2657,7 +2661,7 @@ class IntellijUiScreenshotTest {
         // Explain: the card lifts with a field in place of each parameter, then HSQLDB's plan appears in the Dry Run tab.
         openFile(SQL_EDITOR_FILE)
         caretAt("SELECT ID")
-        run("explain")
+        explain()
         val statusField = valueField(":status")
         val customerField = valueField(":customer")
         // In place: each field sits on the line of the parameter it stands for.
@@ -2682,7 +2686,7 @@ class IntellijUiScreenshotTest {
         // Run and Roll Back: confirmation, one row, rolled back, data unchanged.
         openFile(SQL_EDITOR_FILE)
         caretAt("UPDATE ORDERS")
-        run("rollback")
+        runAndRollBack()
         dialog("Run and Roll Back").also { confirm ->
             confirm.x { byVisibleText("Don't ask again for this project") }.waitFound()
             captureScreen(directory.resolve("sql-editor-rollback-confirm.png"))
@@ -2695,16 +2699,40 @@ class IntellijUiScreenshotTest {
         // Refused before connecting: DDL.
         openFile(SQL_EDITOR_FILE)
         caretAt("CREATE TABLE")
-        run("rollback")
-        dialog("Lattice SQL").also { refusal ->
-            captureScreen(directory.resolve("sql-editor-rollback-refused.png"))
-            refusal.pressButton("OK")
-        }
-        frame.waitForNoOpenedDialogs()
+        runAndRollBack()
+        // An editor hint in its own popup, not a dialog.
+        waitUntil("the refusal hint") { ui.xx { contains(byVisibleText("runs only INSERT")) }.list().any { it.component.isShowing() } }
+        captureScreen(directory.resolve("sql-editor-rollback-refused.png"))
+        pressEscape()
         val created = java.sql.DriverManager.getConnection(fixture.jdbcUrl, "SA", "").use { conn ->
             conn.metaData.getTables(null, "PUBLIC", "AUDIT_LOG", null).use { it.next() }
         }
         check(!created) { "A refused statement must never reach the database" }
+
+        // Brackets and quotes close as they are typed, are typed over, and the caret jumps between them.
+        fun document() = requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getDocument().getText()
+        editor.click()
+        press(KeyEvent.VK_END, KeyEvent.VK_CONTROL)
+        press(KeyEvent.VK_9, KeyEvent.VK_SHIFT)
+        waitUntil("the parenthesis closed") { document() == "$SQL_EDITOR_TEXT()" }
+        press(KeyEvent.VK_QUOTE)
+        waitUntil("the quote closed") { document() == "$SQL_EDITOR_TEXT('')" }
+        press(KeyEvent.VK_A)
+        press(KeyEvent.VK_QUOTE)
+        press(KeyEvent.VK_0, KeyEvent.VK_SHIFT)
+        waitUntil("the closing quote and parenthesis typed over") { document() == "$SQL_EDITOR_TEXT('a')" }
+        press(KeyEvent.VK_M, KeyEvent.VK_CONTROL, KeyEvent.VK_SHIFT)
+        Thread.sleep(1_000)
+        captureScreen(directory.resolve("sql-editor-brace-match.png"))
+        press(KeyEvent.VK_1)
+        waitUntil("the caret at the opening parenthesis") { document() == "${SQL_EDITOR_TEXT}1('a')" }
+    }
+
+    /** Presses the keys in order and releases them in reverse. */
+    private fun pressKeys(vararg codes: Int) = Robot().apply { autoDelay = 40 }.let { robot ->
+        codes.forEach(robot::keyPress)
+        codes.reversed().forEach(robot::keyRelease)
+        robot.waitForIdle()
     }
 
     /** SQL cards in a Java file: painted behind both strings, and a hover toolbar whose Run and Roll Back follows the statement kind. */
@@ -2783,6 +2811,24 @@ class IntellijUiScreenshotTest {
         waitUntil("the query ran in the console", 60_000) { status.getText().startsWith("1 row") }
         waitUntil("the card toolbar closed after Run") { frame.xx { byAccessibleName("Copy SQL") }.list().none { it.component.isShowing() } }
         captureScreen(directory.resolve("sql-cards-run.png"))
+
+        // Ctrl+Enter runs the string at the caret, and still splits the line in the Java code around it.
+        openFile(SQL_CARDS_FILE)
+        fun caretAt(text: String) = withContext(OnDispatcher.EDT) {
+            requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getCaretModel().moveToOffset(SQL_CARDS_TEXT.indexOf(text))
+        }
+        fun document() = requireNotNull(service(FileEditorManager::class, singleProject()).getSelectedTextEditor()).getDocument().getText()
+        editor.click()
+        caretAt("STATUS FROM")
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        waitUntil("Ctrl+Enter opened the console") { console.component.isShowing() }
+        captureScreen(directory.resolve("sql-cards-run-shortcut.png"))
+        openFile(SQL_CARDS_FILE)
+        check(document() == SQL_CARDS_TEXT) { "Ctrl+Enter must not edit the string it runs" }
+        editor.click()
+        caretAt("c.prepareStatement(sql)")
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        waitUntil("Ctrl+Enter split the line in Java code") { document().lines().size == SQL_CARDS_TEXT.lines().size + 1 }
     }
 
     private fun verifyMutationRefresh(frame: IdeaFrameUI, tree: JTreeUiComponent, schema: Array<String>, directory: Path) {

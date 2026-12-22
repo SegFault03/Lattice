@@ -32,6 +32,7 @@ import com.intellij.openapi.ui.popup.LightweightWindowEvent;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.ui.awt.RelativePoint;
+import com.segfault03.ideadb.sql.ReadActions;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.TestOnly;
@@ -170,7 +171,8 @@ final class SqlCardHoverController implements Disposable {
 
     /** Shows the toolbar of the card the mouse has rested on, else of the card the caret is in, else none. */
     private void refresh() {
-        RangeHighlighter caret = anchor();
+        // The timer's events hold no read lock, which reading the caret needs.
+        RangeHighlighter caret = ReadActions.compute(this::anchor);
         RangeHighlighter target = timer.due(System.currentTimeMillis()).orElse(caret);
         pinned = target != null && target == caret;
         show(target);
