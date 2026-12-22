@@ -1,7 +1,7 @@
 <!-- Loaded only when the Kotlin plugin is present. This code reads Kotlin PSI only, which both Kotlin plugin modes provide. -->
 <idea-plugin>
     <extensions defaultExtensionNs="com.intellij">
-        <multiHostInjector implementation="com.segfault03.ideadb.sql.inject.kotlin.KotlinSqlInjector"/>
+        <multiHostInjector implementation="com.segfault03.ideadb.sql.inject.kotlin.KotlinSqlInjector" order="first"/>
     </extensions>
     <extensions defaultExtensionNs="com.segfault03.lattice">
         <sqlHostAdapter language="kotlin" implementationClass="com.segfault03.ideadb.sql.inject.kotlin.KotlinSqlHostAdapter"/>

@@ -4,16 +4,20 @@ import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer;
 import com.intellij.codeInsight.intention.IntentionAction;
 import com.intellij.lang.annotation.HighlightSeverity;
 import com.intellij.lang.documentation.ide.IdeDocumentationTargetProvider;
+import com.intellij.lang.injection.ConcatenationAwareInjector;
 import com.intellij.lang.injection.InjectedLanguageManager;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.editor.Document;
+import com.intellij.openapi.fileTypes.PlainTextLanguage;
 import com.intellij.openapi.project.DumbService;
 import com.intellij.openapi.ui.popup.ListPopupStepEx;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.wm.StatusBar;
 import com.intellij.openapi.wm.StatusBarWidget;
+import com.intellij.psi.ElementManipulators;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.impl.source.tree.injected.ConcatenationInjectorManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiLanguageInjectionHost;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -65,6 +69,18 @@ public class SqlInjectionJavaFixtureTest extends H2SqlFixtureTestCase {
     public void testAJdbcCallsStringIsSqlEvenWhenTheTextIsOdd() {
         assertEquals("select ? from dual", injectedAtCaret(inClass("void f(Connection c) throws Exception { c.prepareStatement(\"select ? from <caret>dual\"); }")));
         assertEquals("call do_it(?)", injectedAtCaret(inClass("void f(Connection c) throws Exception { c.prepareCall(\"call do_<caret>it(?)\"); }")));
+    }
+
+    /** The IDE's SQL support and SQL plugins inject through the same point; the first to take a string keeps it. */
+    public void testAnotherInjectorOfTheSameStringDoesNotTakeItFromLattice() {
+        ConcatenationAwareInjector other = (registrar, operands) -> {
+            if (!(operands[0] instanceof PsiLanguageInjectionHost host)) return;
+            registrar.startInjecting(PlainTextLanguage.INSTANCE)
+                    .addPlace(null, null, host, ElementManipulators.getValueTextRange(host)).doneInjecting();
+        };
+        ConcatenationInjectorManager.EP_NAME.getPoint(getProject()).registerExtension(other, getTestRootDisposable());
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "void f(Connection c) throws Exception { c.prepareStatement(\"select name from us<caret>ers\"); }")));
     }
 
     public void testAStringThatLooksLikeSqlIsInjectedAnywhere() {

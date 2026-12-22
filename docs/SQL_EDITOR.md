@@ -184,7 +184,9 @@ To settle a string yourself, press `Alt+Enter` inside it:
 
 The connection comes from the Java or Kotlin file: its own choice (right-click in the string, **Lattice: SQL Connection for This File...**), then the project default, then the only saved connection.
 
-`@Language("SQL")` and `// language=SQL` are also honored by the IDE's own language injection, which this setting does not control; manage those under **Settings | Editor | Language Injections**. The not-SQL comment applies to Lattice's own detection only.
+While Lattice's SQL support is on, a string it recognizes is Lattice's even when the IDE's own SQL support or another plugin would also inject it, so it gets Lattice's highlighting, hover and card. To hand a string back, use **Do not treat this string as SQL**; to hand back all of them, switch off SQL in Java and Kotlin strings. The one exception is a Doma `@Sql` annotation while the Doma Tools plugin is installed, which is left to that plugin.
+
+The IDE's language injection also honors `@Language("SQL")` and `// language=SQL` when Lattice's support is off; manage those under **Settings | Editor | Language Injections**.
 
 ## Choosing a connection
 
