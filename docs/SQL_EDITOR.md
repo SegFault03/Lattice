@@ -176,6 +176,14 @@ The console asks the same way: running text with `?`, `:name` or `$1` opens the 
 - A statement that mixes positional and named parameters is not run, and a banner over the results says so.
 - Values are remembered per connection, in the project's workspace file.
 
+#### UPDATE or DELETE without WHERE
+
+The console does not run an `UPDATE` or `DELETE` that has no `WHERE` straight away. A banner over the results names the table, and the line when several statements run, and the footer shows **Not run**. **Run Anyway** runs the text (asking for parameter values first, if it has any); changing the query or the database removes the banner. Running the same text again warns again.
+
+- `WHERE TRUE`, `LIMIT` and `FETCH FIRST` count as bounds, so writing `WHERE TRUE` says every row is meant.
+- Statements inside a `WITH` and under `EXPLAIN ANALYZE` are checked too. A plain `EXPLAIN`, `FOR UPDATE`, `ON DELETE CASCADE`, upserts and `MERGE` are not warned about.
+- When the text defines a stored routine, the routine and anything after it are not checked.
+
 ### Dry Run tab
 
 Each connection has one **Dry Run** tab, reused by every run. Its header names the connection, schema, statement kind and the values used; **Copy**, **Re-run** (same statement and values) and **Send to Console** act on the shown run. One dry run per connection runs at a time.

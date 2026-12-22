@@ -100,7 +100,7 @@ In-editor SQL actions come first (owner, 2026-12-22): T2.9 to T2.11 lead the mil
 - [x] T2.9 Default shortcuts for Run, Send to Console, Explain and Run and Roll Back, active only on SQL Lattice handles, without taking IDE shortcuts elsewhere (S)
 - [x] T2.10 SQL formatting: Reformat Code for `.sql` files, the console and SQL strings, dialect-aware, with keyword case and indent options (L)
 - [x] T2.11 Brace matching: parentheses, brackets and quotes, with auto-close and jump to the matching brace (S)
-- [ ] T2.14 Warn before running `UPDATE` or `DELETE` without `WHERE` in the console (S)
+- [x] T2.14 Warn before running `UPDATE` or `DELETE` without `WHERE` in the console (S)
 - [x] T2.15 Ask for `?`, `:name` and `$1` parameter values when the console runs a statement, reusing the parameter card (S)
 - [ ] T2.2 Run current statement / selection / all, with statement highlighting and gutter run icons in the console (M)
 - [ ] T2.1 Console on the `GridView`: one result tab per statement, pin results, compare (L)

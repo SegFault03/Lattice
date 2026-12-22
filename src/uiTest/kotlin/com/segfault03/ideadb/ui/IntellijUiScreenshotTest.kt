@@ -2672,6 +2672,24 @@ class IntellijUiScreenshotTest {
         waitUntil("the console ran the query with its values", 60_000) { consoleStatus.getText().startsWith("1 row") }
         check(textOf(consoleText).contains(":customer")) { "The console must keep the query as written" }
 
+        // An UPDATE without WHERE waits for Run Anyway, also when it is run again; editing it takes the warning away.
+        val consoleInput = console.driver.cast(console.xx { byType("com.intellij.ui.EditorTextField") }.list().first().component, LiveEditorTextField::class)
+        fun runAnyway() = console.xx { byVisibleText("Run Anyway") }.list().filter { it.component.isShowing() }
+        withContext(OnDispatcher.EDT) { consoleInput.setText("UPDATE ORDERS SET STATUS = 'all'") }
+        consoleText.click()
+        repeat(2) {
+            pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+            waitUntil("the missing WHERE stopped the run") { runAnyway().size == 1 && consoleStatus.getText() == "Not run" }
+        }
+        captureScreen(directory.resolve("sql-console-missing-where.png"))
+        check(orderStatus() == "new") { "Nothing may run before Run Anyway" }
+        withContext(OnDispatcher.EDT) { consoleInput.setText("UPDATE ORDERS SET STATUS = STATUS") }
+        waitUntil("the warning left with the text it was about") { runAnyway().isEmpty() && consoleStatus.getText() == "Ready" }
+        pressKeys(KeyEvent.VK_CONTROL, KeyEvent.VK_ENTER)
+        waitUntil("the new statement is warned about") { runAnyway().size == 1 }
+        runAnyway().single().click()
+        waitUntil("Run Anyway ran the statement", 60_000) { consoleStatus.getText().contains("affected") }
+
         // Explain: the card lifts with a field in place of each parameter, then HSQLDB's plan appears in the Dry Run tab.
         openFile(SQL_EDITOR_FILE)
         caretAt("SELECT ID")
@@ -2921,7 +2939,8 @@ class IntellijUiScreenshotTest {
         editor.x { byAccessibleName("Delete Rows") }.waitFound().click()
         commit.click()
         frame.x(DialogUiComponent::class.java) { byTitle("Commit changes") }.waitFound().pressButton("Delete 1 row")
-        waitUntil("grid delete forces a server reload") { grid.rowCount() == 1 && editor.hasSubtext("1 row ·") }
+        // The label's own text: on screen the longer message wraps inside "1 row · 1 ms".
+        waitUntil("grid delete forces a server reload") { grid.rowCount() == 1 && status.getText().contains("1 row ·") }
 
         menu("Alter table…")
         frame.x(DialogUiComponent::class.java) { byTitle("Edit table: customers") }.waitFound().also { dialog ->
@@ -2948,7 +2967,7 @@ class IntellijUiScreenshotTest {
             waitUntil("refresh SQL completed") { run.component.isEnabled() && !stop.component.isEnabled() }
             check(!console.hasSubtext("Query failed")) { "Refresh fixture SQL failed: $sql" }
         }
-        execute("UPDATE \"PUBLIC\".\"customers\" SET \"name\" = 'Console update'")
+        execute("UPDATE \"PUBLIC\".\"customers\" SET \"name\" = 'Console update' WHERE TRUE")
         waitUntil("console DML refreshes the hidden open grid") { "Console update" in values() }
         execute("ALTER TABLE \"PUBLIC\".\"customers\" ADD COLUMN \"console_note\" INTEGER")
         waitUntil("console DDL refreshes open grid metadata") { columnNames().any { it.startsWith("console_note") } }
@@ -2956,7 +2975,7 @@ class IntellijUiScreenshotTest {
         menu("Open data editor")
         replaceCellValue(grid, 0, 1, "Unsaved draft")
         menu("Open in SQL console")
-        execute("UPDATE \"PUBLIC\".\"customers\" SET \"name\" = 'Fresh after revert'")
+        execute("UPDATE \"PUBLIC\".\"customers\" SET \"name\" = 'Fresh after revert' WHERE TRUE")
         waitUntil("dirty editor queues automatic refresh") { status.getText().contains("Database changed") }
         check("Unsaved draft" in values()) { "A refresh must preserve uncommitted cells" }
         menu("Open data editor")

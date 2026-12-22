@@ -2,6 +2,8 @@ package com.segfault03.ideadb.sql.run;
 
 import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.PlatformTestUtil;
+import com.intellij.ui.InlineBanner;
+import com.intellij.ui.components.labels.LinkLabel;
 import com.intellij.util.ui.UIUtil;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
 import com.segfault03.ideadb.sql.H2SqlFixtureTestCase;
@@ -12,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** What the console does before it runs: it asks for the parameter values. */
+/** What the console does before it runs: the warning for a missing WHERE, then the parameter values. */
 public class SqlConsoleRunFixtureTest extends H2SqlFixtureTestCase {
     private SqlQueryConsolePanel console;
     /** The values each parameter card started from. */
@@ -29,6 +31,13 @@ public class SqlConsoleRunFixtureTest extends H2SqlFixtureTestCase {
         Disposer.register(getTestRootDisposable(), console::close);
     }
 
+    private InlineBanner banner() { return UIUtil.findComponentOfType(console, InlineBanner.class); }
+
+    private void runAnyway() {
+        UIUtil.findComponentsOfType(banner(), LinkLabel.class).stream().filter(link -> "Run Anyway".equals(link.getText())).findFirst()
+                .orElseThrow(() -> new AssertionError(UIUtil.uiTraverser(banner()).toList().toString())).doClick();
+    }
+
     private int count(String where) throws Exception {
         var connection = DatabaseConnectionManager.getInstance().getConnection(h2);
         synchronized (connection) {
@@ -43,6 +52,23 @@ public class SqlConsoleRunFixtureTest extends H2SqlFixtureTestCase {
         PlatformTestUtil.waitWithEventsDispatching("The statement never ran", () -> {
             try { return count(where) == expected; } catch (Exception failure) { throw new RuntimeException(failure); }
         }, 30);
+    }
+
+    public void testAnUpdateWithoutWhereRunsOnlyAfterRunAnyway() throws Exception {
+        console.runSqlText("update CUSTOMERS set STATUS = 'x'");
+        assertNotNull(banner());
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue();
+        assertEquals(0, count("STATUS = 'x'"));
+        runAnyway();
+        assertNull(banner());
+        waitForCount(3, "STATUS = 'x'");
+    }
+
+    public void testTheWarningGoesWhenTheQueryChanges() {
+        console.runSqlText("delete from CUSTOMERS");
+        assertNotNull(banner());
+        console.setSqlText("delete from CUSTOMERS where ID = 1");
+        assertNull(banner());
     }
 
     public void testParametersAreAskedForWrittenInAndRemembered() {

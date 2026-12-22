@@ -19,6 +19,8 @@ import com.segfault03.ideadb.service.DataService;
 import com.segfault03.ideadb.service.DatabaseConnectionManager;
 import com.segfault03.ideadb.service.DatabaseSession;
 import com.segfault03.ideadb.sql.run.SqlConsoleParameters;
+import com.segfault03.ideadb.sql.run.SqlMissingWhere;
+import com.segfault03.ideadb.sql.run.SqlStatementRange;
 import com.segfault03.ideadb.sql.view.EmbeddedSqlInput;
 import com.segfault03.ideadb.sql.view.SqlInput;
 import com.segfault03.ideadb.sql.view.SwingSqlInput;
@@ -333,7 +335,12 @@ public class SqlQueryConsolePanel extends JPanel implements AutoCloseable {
 
         clearRefusal();
         int start = runStart();
-        fillAndRun(sql, start);
+        var profile = com.segfault03.ideadb.sql.dialect.SqlDialects.of(config.getType());
+        List<SqlMissingWhere.Finding> open = SqlMissingWhere.find(sql, profile);
+        if (open.isEmpty()) { fillAndRun(sql, start); return; }
+        int line = 1 + (int) input.text().substring(0, start).chars().filter(c -> c == '\n').count();
+        boolean script = SqlStatementRange.inSelection(sql, 0, sql.length(), profile).size() > 1;
+        refuse(SqlMissingWhere.message(open, sql, line, script), Map.of("Run Anyway", () -> { clearRefusal(); fillAndRun(sql, start); }));
     }
 
     /** Asks for the values of the parameters, when there are any, then runs. */
