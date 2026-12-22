@@ -96,6 +96,10 @@ Each milestone is a release. Sizes: S ≤ 1 day, M 2–4 days, L 1–2 weeks, XL
 - [x] T1.13 Inline banners for filter/commit/export errors (M, R3)
 
 ### 0.4: query workbench
+In-editor SQL actions come first (owner, 2026-12-22): T2.9 to T2.11 lead the milestone.
+- [ ] T2.9 Default shortcuts for Run, Send to Console, Explain and Run and Roll Back, active only on SQL Lattice handles, without taking IDE shortcuts elsewhere (S)
+- [ ] T2.10 SQL formatting: Reformat Code for `.sql` files, the console and SQL strings, dialect-aware, with keyword case and indent options (L)
+- [ ] T2.11 Brace matching: parentheses, brackets and quotes, with auto-close and jump to the matching brace (S)
 - [ ] T2.1 Console on the `GridView`: one result tab per statement, pin results, compare (L)
 - [ ] T2.2 Run current statement / selection / all, with statement highlighting and gutter run icons in the console (M)
 - [ ] T2.3 Manual transaction mode: Commit/Rollback buttons, pending-transaction indicator, warn on close (M)
@@ -104,6 +108,8 @@ Each milestone is a release. Sizes: S ≤ 1 day, M 2–4 days, L 1–2 weeks, XL
 - [ ] T2.6 Edit results of single-table queries in place (M)
 - [ ] T2.7 Long-running query notification with elapsed time and background run (S)
 - [ ] T2.8 Spike R5: attach run/cards to the IDE SQL PSI on 2025.3+ (M)
+- [ ] T2.12 Code folding for statements, subqueries, CTEs and block comments; after T2.8 shows what the IDE already provides (M)
+- [ ] T2.13 Rename for aliases and CTE names within a statement; after T2.8 (M)
 
 ### 0.5: connectivity, safety, engines (R6, R4)
 - [ ] T3.1 SQLite provider: file picker, bundled xerial driver, dialect, tests (L)
