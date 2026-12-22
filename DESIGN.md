@@ -108,6 +108,7 @@ Always: real renders with real data, the skill's coverage matrix, motion designe
 - Concept artifacts: SQL formatting (T2.10), https://claude.ai/artifact/QyweSejmoYSyR7yyyGJoQP (chosen A Clause blocks, plus a "Keep line breaks" option that is C's behaviour; built and accepted 2026-12-22; concept code deleted after accept).
 - Concept artifacts: console prompts (T2.14, with T2.15's card), https://claude.ai/artifact/5Zzox5Sxiw3uXhwt8iG8oT (chosen A Banner; built and accepted 2026-12-22; concept code deleted after accept).
 - Concept artifacts: run current statement (T2.2), https://claude.ai/artifact/31GSRw9RYfycyQjuutmkX6 (A Frame, B Ask, C Outcomes; chosen A Frame; built and accepted 2026-12-22; concept code deleted after accept).
+- Concept artifacts: console result tabs (T2.1), https://claude.ai/artifact/4yz9n6YUtTtQhqtbSqihyF (A Tabs, B One page, C Run list; awaiting the owner's pick; study in `design/result-tabs/`).
 
 ## Verification setup
 - Headless Swing: `python scripts/ui-preview.py` (light, nine README images). Real IDE: Xvfb capture script above.
