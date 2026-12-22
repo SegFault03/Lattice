@@ -92,7 +92,7 @@ Each milestone is a release. Sizes: S ≤ 1 day, M 2–4 days, L 1–2 weeks, XL
 - [x] T1.9 Selection aggregates in the status bar (count, sum, avg, min, max) (S)
 - [x] T1.10 Column hide/reorder/pin; per-table layout memory (M)
 - [x] T1.11 Value editors: JSON with formatting, binary as hex/image preview, long text (M)
-- [ ] T1.12 Platform actions and toolbar for the table editor; keymap entries (L, R1)
+- [x] T1.12 Platform actions and toolbar for the table editor; keymap entries (L, R1)
 - [x] T1.13 Inline banners for filter/commit/export errors (M, R3)
 
 ### 0.4: query workbench
