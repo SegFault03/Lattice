@@ -39,7 +39,7 @@ public final class JavaSqlInjector implements MultiHostInjector, DumbAware {
         return literal instanceof PsiLanguageInjectionHost host && host.isValidHost();
     }
 
-    private static boolean isConcatenation(PsiElement element) {
+    static boolean isConcatenation(PsiElement element) {
         return element instanceof PsiPolyadicExpression poly && poly.getOperationTokenType() == JavaTokenType.PLUS;
     }
 

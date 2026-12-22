@@ -41,6 +41,18 @@ public class SqlInjectionKotlinFixtureTest extends H2SqlFixtureTestCase {
         assertEquals("select * from orders where id = ?", injectedAtCaret("val q = \"select * from ord<caret>ers where id = ?\""));
     }
 
+    public void testAPlainQueryHeldInAPropertyIsSqlWhenAJdbcCallTakesIt() {
+        assertEquals("select name from users", injectedAtCaret(
+                "fun f(c: java.sql.Connection) { val q = \"select name from us<caret>ers\"; c.prepareStatement(q) }"));
+        assertEquals("select name from users", injectedAtCaret(
+                "const val Q = \"select name from us<caret>ers\"\nfun f(c: java.sql.Connection) { c.prepareStatement(Q.trimIndent()) }"));
+        assertEquals("select name from users", injectedAtCaret(
+                "fun f(c: java.sql.Connection, b: Boolean) { c.prepareStatement(if (b) \"select name from us<caret>ers\" else \"\") }"));
+        assertNull(injectedAtCaret("fun f() { val q = \"select name from us<caret>ers\"; println(q) }"));
+        assertNull(injectedAtCaret(
+                "fun f(c: java.sql.Connection, t: String) { var q = \"select name fr<caret>om \"; q += t; c.prepareStatement(q) }"));
+    }
+
     public void testProseIsLeftAlone() {
         assertNull(injectedAtCaret("val s = \"Select an item fr<caret>om the list\""));
         assertNull(injectedAtCaret("fun f() { println(\"Update the sett<caret>ings to apply your changes\") }"));

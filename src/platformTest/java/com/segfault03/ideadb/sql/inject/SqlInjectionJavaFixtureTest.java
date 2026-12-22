@@ -71,6 +71,29 @@ public class SqlInjectionJavaFixtureTest extends H2SqlFixtureTestCase {
         assertEquals("select * from orders where id = ?", injectedAtCaret(inClass("String q = \"select * from ord<caret>ers where id = ?\";")));
     }
 
+    public void testAPlainQueryHeldInAVariableOrConstantIsSqlWhenAJdbcCallTakesIt() {
+        String query = "select name from us<caret>ers";
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "void f(Connection c) throws Exception { String q = \"" + query + "\"; c.prepareStatement(q); }")));
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "void f(Connection c) throws Exception { String q; q = \"select name \" + \"from us<caret>ers\"; c.prepareStatement(q.trim()); }")));
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "static final String Q = \"" + query + "\"; void f(Connection c) throws Exception { c.prepareStatement(Q); }")));
+    }
+
+    public void testAVariableThatNoJdbcCallTakesOrThatIsAppendedToGoesByItsText() {
+        assertNull(injectedAtCaret(inClass("void f() { String q = \"select name from us<caret>ers\"; System.out.println(q); }")));
+        assertNull(injectedAtCaret(inClass(
+                "void f(Connection c, String t) throws Exception { String q = \"select name fr<caret>om \"; q += t; c.prepareStatement(q); }")));
+    }
+
+    public void testTrimmedAndConditionalArgumentsOfAJdbcCallAreSql() {
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "void f(Connection c) throws Exception { c.prepareStatement(\"select name from us<caret>ers\".trim()); }")));
+        assertEquals("select name from users", injectedAtCaret(inClass(
+                "void f(Connection c, boolean b) throws Exception { c.prepareStatement(b ? \"select name from us<caret>ers\" : \"select id from users\"); }")));
+    }
+
     public void testProseIsLeftAlone() {
         assertNull(injectedAtCaret(inClass("String s = \"Select an item fr<caret>om the list\";")));
         assertNull(injectedAtCaret(inClass("void f() { System.out.println(\"Update the sett<caret>ings to apply your changes\"); }")));

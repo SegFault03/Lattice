@@ -170,9 +170,12 @@ A string that holds SQL gets the same highlighting, completion and hover as a `.
 |---|---|
 | Marked by you | `@Language("SQL")` (or `MySQL`, `PostgreSQL`, `H2`, `HSQLDB`) on a variable, field, parameter or method, or a `// language=SQL` comment above the statement. |
 | Passed to a known call | The first argument of a method in the list under the settings: JDBC (`prepareStatement`, `executeQuery`...), Spring `JdbcTemplate` (`query`, `queryForObject`, `update`, `batchUpdate`...), JPA and Hibernate (`createNativeQuery`, `createSQLQuery`), jOOQ and Exposed (`resultQuery`, `fetch`, `exec`), and the `value` of a Spring Data `@Query(nativeQuery = true)`, `@NativeQuery` or `@NamedNativeQuery`. Names that are common outside SQL (`query`, `update`, `execute`, `fetch`, `exec`, `addBatch`) only count when the string begins like a statement. The list is editable. |
+| Held in a variable | A string that begins like a statement and is stored in a local variable, field or constant (Kotlin property) that is then passed to a known call, as in `String q = "select name from users"; c.prepareStatement(q)`. A variable also built up with `+=` is left to the check below. |
 | Looks like a statement | A strict check of the text itself: `select ... from ...` with a second sign it is not prose (a `where`, a placeholder, a join, `*`, several columns...), `insert into ... values`, `update ... set x =`, `delete from ... where`, `with ... as (select`, and `create`/`alter`/`drop table`. "Select an item from the list" is left alone. |
 
 Strings built from pieces work: Java `+` chains and text blocks, Kotlin `+` chains, raw strings (also with `trimIndent()` and `trimMargin()`) and templates. Whatever is only known at run time (`" + table + "`, `$id`, `${expr}`) is shown to the SQL support as a `?`, so `select * from ? where id = ?` still completes the columns of aliases you wrote in the literal parts.
+
+Not followed: SQL assembled with `StringBuilder` or `+=` across statements, format strings (`String.format`, `formatted`) and variables passed on to another method of yours. Such a string is SQL only if the check above recognizes it by itself or you mark it.
 
 To settle a string yourself, press `Alt+Enter` inside it:
 

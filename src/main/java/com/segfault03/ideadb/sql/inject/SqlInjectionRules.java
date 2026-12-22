@@ -3,8 +3,10 @@ package com.segfault03.ideadb.sql.inject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Whether a string becomes SQL, from what surrounds it and what it says. The tiers are independent switches:
@@ -12,7 +14,12 @@ import java.util.function.BooleanSupplier;
  */
 public final class SqlInjectionRules {
     /** What the language adapter found around the string. */
-    public record Surroundings(@NotNull SqlMarkers.Mark mark, boolean annotatedSql, @Nullable String callee, boolean nativeQuery) {
+    public record Surroundings(@NotNull SqlMarkers.Mark mark, boolean annotatedSql, @Nullable String callee, boolean nativeQuery,
+                               @NotNull List<String> variableCallees) {
+        public Surroundings(@NotNull SqlMarkers.Mark mark, boolean annotatedSql, @Nullable String callee, boolean nativeQuery) {
+            this(mark, annotatedSql, callee, nativeQuery, List.of());
+        }
+
         public static Surroundings none() { return new Surroundings(SqlMarkers.Mark.NONE, false, null, false); }
     }
 
@@ -50,6 +57,8 @@ public final class SqlInjectionRules {
             if (callee != null && tiers.calls().contains(callee)) {
                 return !SqlKnownCalls.isAmbiguous(callee) || SqlStringHeuristic.startsLikeStatement(text);
             }
+            // Through a variable the link is weaker, so every name needs a string that starts like a statement.
+            if (around.variableCallees().stream().anyMatch(tiers.calls()::contains) && SqlStringHeuristic.startsLikeStatement(text)) return true;
         }
         return tiers.content() && SqlStringHeuristic.looksLikeSql(text);
     }
@@ -62,5 +71,15 @@ public final class SqlInjectionRules {
         if (shouldInject(cheap, text, tiers)) return true;
         if (!tiers.explicit() || text.isBlank() || cheap.mark() == SqlMarkers.Mark.NOT_SQL) return false;
         return resolvedAnnotation.getAsBoolean();
+    }
+
+    /**
+     * The decision for a string held in a variable or constant, when nothing around the string itself has decided.
+     * {@code variableCallees} (the methods the variable is passed to) searches the code, so it is asked only when it could matter.
+     */
+    public static boolean shouldInjectThroughVariable(@NotNull Surroundings cheap, @NotNull Supplier<List<String>> variableCallees,
+                                                      @NotNull String text, @NotNull Tiers tiers) {
+        if (cheap.mark() == SqlMarkers.Mark.NOT_SQL || !tiers.knownCalls() || !SqlStringHeuristic.startsLikeStatement(text)) return false;
+        return shouldInject(new Surroundings(cheap.mark(), cheap.annotatedSql(), cheap.callee(), cheap.nativeQuery(), variableCallees.get()), text, tiers);
     }
 }
