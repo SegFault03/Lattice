@@ -11,7 +11,7 @@ Each study has its own folder under `design/`:
 | `<Screen>Concepts.java` | Presentation-only concept layouts, compiled separately from the plugin |
 | `render.py` | Compiles the plugin and the concepts, then paints every concept in light and dark |
 | `renders/` | One PNG per concept and theme, a production baseline, and overview sheets |
-| `index.html` | Gallery for switching between concepts and themes |
+| `index.html` | Gallery for switching between concepts and themes (existing studies). New studies use design-primer's concept viewer |
 | `final/` | Desktop captures of the production dialog running in IntelliJ |
 | `.gitignore` | Re-allows the study's PNGs, which the repository otherwise ignores |
 
@@ -30,8 +30,8 @@ Each study has its own folder under `design/`:
 1. Copy an existing study folder to `design/<screen>/`.
 2. Rename the concepts class and paint each layout, numbering concepts from `01`.
 3. In `render.py`, update the build directory (`build/<screen>-pocs/`), the concepts source file and the main class.
-4. Update the concept list and text in `index.html`, and the study's `README.md`.
-5. Render the study and open `index.html` to compare the concepts.
+4. Fill in design-primer's concept viewer, and update the study's `README.md`.
+5. Render the study and open the viewer to compare the concepts.
 
 ## Render
 
